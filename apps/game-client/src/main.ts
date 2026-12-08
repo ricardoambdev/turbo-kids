@@ -1314,6 +1314,7 @@ function updateCamera(dt: number, state: NetState, chaseSelf: NetPlayer | undefi
     : new THREE.Vector3(startPoint.x, 0, startPoint.z);
   const speed = chaseSelf ? Math.abs(local.speed) : 0;
   const targetYaw = chaseSelf ? local.moveHeading || local.heading : startPoint.heading;
+  const snapCamera = !camReady;
 
   if (!camReady) {
     camYaw = targetYaw;
@@ -1336,17 +1337,18 @@ function updateCamera(dt: number, state: NetState, chaseSelf: NetPlayer | undefi
     desired.z += (Math.random() - 0.5) * 0.55;
   }
 
-  if (camera.position.distanceTo(desired) > 35) {
-    camera.position.copy(desired);
-    camLookPoint.copy(targetPos).add(new THREE.Vector3(0, 1.35, 0));
-  } else {
-    camera.position.lerp(desired, 1 - Math.exp(-dt * 5.4));
-  }
-
   const lookTarget = targetPos
     .clone()
     .addScaledVector(camForward, 7)
     .add(new THREE.Vector3(0, 1.45, 0));
+
+  if (snapCamera || camera.position.distanceTo(desired) > 35) {
+    camera.position.copy(desired);
+    camLookPoint.copy(lookTarget);
+  } else {
+    camera.position.lerp(desired, 1 - Math.exp(-dt * 5.4));
+  }
+
   camLookPoint.lerp(lookTarget, 1 - Math.exp(-dt * 6.5));
   camera.lookAt(camLookPoint);
 
