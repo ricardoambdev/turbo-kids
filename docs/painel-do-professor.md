@@ -104,7 +104,7 @@ Categorias iniciais:
 - Conhecimentos Gerais
 - Raciocínio Lógico
 
-O banco vem com **26 perguntas** adequadas a crianças de 6 a 8 anos. A dificuldade da sala funciona como teto: uma sala “fácil” usa perguntas fáceis; “média” usa fáceis e médias; “difícil” usa todas.
+O banco vem com **27 perguntas** adequadas a crianças de 6 a 8 anos. A dificuldade da sala funciona como teto: uma sala “fácil” usa perguntas fáceis; “média” usa fáceis e médias; “difícil” usa todas.
 
 As perguntas são gravadas em `data/questions.json` (ou no volume Docker). Você pode fazer backup desse arquivo.
 
