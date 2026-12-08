@@ -1,0 +1,25 @@
+services:
+  turbo-kids:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: turbo-kids:latest
+    container_name: turbo-kids
+    restart: unless-stopped
+    ports:
+      - "2567:2567"
+    environment:
+      PORT: "2567"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-professor123}"
+      DATA_DIR: "/app/data"
+    volumes:
+      - turbo-kids-data:/app/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:2567/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  turbo-kids-data:

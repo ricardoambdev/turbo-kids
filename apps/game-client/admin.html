@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#101a3d" />
+    <title>TURBO KIDS — Painel do Professor</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧑‍🏫</text></svg>" />
+  </head>
+  <body class="admin-page">
+    <!-- LOGIN -->
+    <div id="admin-login" class="login-screen">
+      <div class="login-decor"></div>
+      <div class="login-card">
+        <div class="login-brand">TURBO<span>KIDS</span></div>
+        <p class="login-sub">PAINEL DO PROFESSOR</p>
+        <form id="login-form" class="login-form">
+          <label>
+            <span>Senha de acesso</span>
+            <input id="login-password" type="password" placeholder="••••••••" autocomplete="current-password" />
+          </label>
+          <button type="submit" class="btn-primary">ENTRAR NO PAINEL</button>
+        </form>
+        <p id="login-error" class="login-error"></p>
+        <p class="login-hint">Senha padrão: <b>professor123</b><br /><small>Altere a variável ADMIN_PASSWORD em produção.</small></p>
+        <a href="/" class="login-back">← Voltar para o jogo</a>
+      </div>
+    </div>
+
+    <!-- APP -->
+    <div id="admin-app" class="admin-app hidden">
+      <aside class="admin-sidebar">
+        <div class="sidebar-brand">
+          <span class="brand-icon">🏎️</span>
+          <div><b>TURBO KIDS</b><small>Painel do professor</small></div>
+        </div>
+
+        <nav class="sidebar-nav">
+          <button class="nav-item active" data-tab="dashboard"><span>📊</span> Painel</button>
+          <button class="nav-item" data-tab="rooms"><span>🎮</span> Salas e partidas</button>
+          <button class="nav-item" data-tab="questions"><span>🧠</span> Banco de perguntas</button>
+          <button class="nav-item" data-tab="history"><span>🏆</span> Histórico</button>
+        </nav>
+
+        <div class="sidebar-info">
+          <a href="/screen" target="_blank" rel="noopener" class="sidebar-link">📺 Abrir telão</a>
+          <a href="/" target="_blank" rel="noopener" class="sidebar-link">🏁 Abrir jogo</a>
+        </div>
+
+        <div class="sidebar-footer">
+          <div class="server-pill" id="sidebar-server"><span class="status-dot"></span><span>Conectando…</span></div>
+          <button id="logout-btn" class="logout-btn">Sair</button>
+        </div>
+      </aside>
+
+      <main class="admin-main">
+        <header class="admin-header">
+          <div>
+            <h1 id="page-title">Painel</h1>
+            <p id="page-subtitle">Visão geral do servidor e das partidas.</p>
+          </div>
+          <div class="header-actions">
+            <span class="server-badge" id="server-badge"><span class="status-dot"></span> Online</span>
+            <button id="refresh-btn" class="btn-secondary">⟳ Atualizar</button>
+          </div>
+        </header>
+
+        <!-- ============================ DASHBOARD ============================ -->
+        <section id="tab-dashboard" class="tab-panel">
+          <div class="stat-grid">
+            <div class="stat-card">
+              <span class="stat-icon">🎮</span>
+              <div><small>SALAS ABERTAS</small><b id="dash-rooms">0</b></div>
+            </div>
+            <div class="stat-card">
+              <span class="stat-icon">👥</span>
+              <div><small>JOGADORES CONECTADOS</small><b id="dash-players">0</b></div>
+            </div>
+            <div class="stat-card">
+              <span class="stat-icon">⏱️</span>
+              <div><small>SERVIDOR NO AR</small><b id="dash-uptime">—</b></div>
+            </div>
+            <div class="stat-card">
+              <span class="stat-icon">🏆</span>
+              <div><small>PARTIDAS REGISTRADAS</small><b id="dash-matches">0</b></div>
+            </div>
+          </div>
+
+          <div class="dash-grid">
+            <section class="panel create-panel">
+              <div class="panel-head">
+                <h2>Criar nova partida</h2>
+                <span class="panel-tag">1 clique</span>
+              </div>
+              <form id="create-room-form" class="room-form">
+                <label>
+                  <span>Nome da sala</span>
+                  <input id="new-name" maxlength="40" placeholder="Corrida da Turma 1" />
+                </label>
+                <div class="form-row">
+                  <label>
+                    <span>Código (opcional)</span>
+                    <input id="new-code" maxlength="8" placeholder="AUTO" />
+                  </label>
+                  <label>
+                    <span>Voltas</span>
+                    <select id="new-laps">
+                      <option value="1">1 volta</option>
+                      <option value="2">2 voltas</option>
+                      <option value="3" selected>3 voltas</option>
+                      <option value="4">4 voltas</option>
+                      <option value="5">5 voltas</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="form-row">
+                  <label>
+                    <span>Máximo de pilotos</span>
+                    <input id="new-players" type="number" min="1" max="30" value="30" />
+                  </label>
+                  <label>
+                    <span>Tempo máximo (min)</span>
+                    <input id="new-max-time" type="number" min="1" max="15" value="4" />
+                  </label>
+                </div>
+                <div class="form-row">
+                  <label>
+                    <span>Dificuldade dos desafios</span>
+                    <select id="new-difficulty">
+                      <option value="facil" selected>Fácil</option>
+                      <option value="medio">Médio</option>
+                      <option value="dificil">Difícil</option>
+                    </select>
+                  </label>
+                  <label class="check-label">
+                    <input id="new-challenges" type="checkbox" checked />
+                    <span>Desafios educativos</span>
+                  </label>
+                </div>
+                <button type="submit" class="btn-primary" id="create-room-btn">+ CRIAR PARTIDA</button>
+              </form>
+              <div class="create-help">
+                <p><b>Como funciona:</b> crie a sala, informe o código aos alunos e clique em <b>Iniciar</b> quando todos estiverem prontos.</p>
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-head">
+                <h2>Salas ao vivo</h2>
+                <span class="panel-tag" id="live-room-count">0 salas</span>
+              </div>
+              <div id="dash-rooms-list" class="room-list compact">
+                <div class="empty-state">Nenhuma sala criada ainda.</div>
+              </div>
+            </section>
+          </div>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h2>Últimas partidas</h2>
+              <button class="link-btn" data-goto-tab="history">Ver histórico completo →</button>
+            </div>
+            <div class="table-wrap">
+              <table class="admin-table">
+                <thead><tr><th>Data</th><th>Sala</th><th>Vencedor</th><th>Pilotos</th><th>Pontos</th></tr></thead>
+                <tbody id="dash-history-body"><tr><td colspan="5" class="empty-row">Nenhuma partida registrada.</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+
+        <!-- ============================== SALAS ============================== -->
+        <section id="tab-rooms" class="tab-panel hidden">
+          <div id="rooms-detailed" class="rooms-detailed">
+            <div class="empty-state">Nenhuma sala criada ainda. Crie uma partida no painel.</div>
+          </div>
+        </section>
+
+        <!-- ============================= PERGUNTAS =========================== -->
+        <section id="tab-questions" class="tab-panel hidden">
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Banco de perguntas</h2>
+              <button id="new-question-btn" class="btn-primary small">+ Nova pergunta</button>
+            </div>
+            <p class="panel-description">As perguntas ativas aparecem durante a corrida. Categorias: Matemática, Português, Ciências, Conhecimentos Gerais e Raciocínio Lógico.</p>
+            <div class="table-wrap">
+              <table class="admin-table questions-table">
+                <thead>
+                  <tr><th>Pergunta</th><th>Categoria</th><th>Dificuldade</th><th>Correta</th><th>Status</th><th></th></tr>
+                </thead>
+                <tbody id="questions-body"><tr><td colspan="6" class="empty-row">Carregando…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================= HISTÓRICO =========================== -->
+        <section id="tab-history" class="tab-panel hidden">
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Histórico de partidas</h2>
+              <span class="panel-tag">últimas 30</span>
+            </div>
+            <div id="history-list" class="history-list">
+              <div class="empty-state">Nenhuma partida registrada ainda.</div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- MODAL DE PERGUNTA -->
+    <div id="question-modal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h2 id="question-modal-title">Nova pergunta</h2>
+          <button id="question-modal-close" class="icon-close">×</button>
+        </div>
+        <form id="question-form" class="question-form">
+          <input type="hidden" id="question-id" />
+          <label>
+            <span>Pergunta</span>
+            <textarea id="question-text" rows="2" maxlength="240" required></textarea>
+          </label>
+          <div class="form-row">
+            <label>
+              <span>Categoria</span>
+              <select id="question-category">
+                <option value="matematica">Matemática</option>
+                <option value="portugues">Português</option>
+                <option value="ciencias">Ciências</option>
+                <option value="geral">Conhecimentos Gerais</option>
+                <option value="logica">Raciocínio Lógico</option>
+              </select>
+            </label>
+            <label>
+              <span>Dificuldade</span>
+              <select id="question-difficulty">
+                <option value="facil" selected>Fácil</option>
+                <option value="medio">Médio</option>
+                <option value="dificil">Difícil</option>
+              </select>
+            </label>
+          </div>
+          <div class="alternatives-grid">
+            <label><span>Alternativa A</span><input id="alt-0" maxlength="120" required /></label>
+            <label><span>Alternativa B</span><input id="alt-1" maxlength="120" required /></label>
+            <label><span>Alternativa C</span><input id="alt-2" maxlength="120" required /></label>
+            <label><span>Alternativa D</span><input id="alt-3" maxlength="120" required /></label>
+          </div>
+          <div class="form-row">
+            <label>
+              <span>Resposta correta</span>
+              <select id="question-correct">
+                <option value="0">Alternativa A</option>
+                <option value="1">Alternativa B</option>
+                <option value="2">Alternativa C</option>
+                <option value="3">Alternativa D</option>
+              </select>
+            </label>
+            <label class="check-label">
+              <input id="question-active" type="checkbox" checked />
+              <span>Pergunta ativa</span>
+            </label>
+          </div>
+          <div class="modal-actions">
+            <button type="button" id="question-cancel" class="btn-secondary">Cancelar</button>
+            <button type="submit" class="btn-primary">Salvar pergunta</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div id="admin-toast" class="admin-toast hidden"></div>
+
+    <script type="module" src="/src/admin.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,37 @@
+{
+  "name": "turbo-kids",
+  "version": "1.0.0",
+  "private": true,
+  "description": "TURBO KIDS - plataforma multiplayer de corrida 3D para escolas, em rede local.",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build:shared": "npm run build -w @turbo-kids/shared",
+    "predev": "npm run build:shared",
+    "dev": "concurrently -k -n SERVIDOR,CLIENTE -c cyan,magenta \"npm run dev -w @turbo-kids/server\" \"npm run dev -w @turbo-kids/client\"",
+    "prebuild": "npm run build:shared",
+    "build": "npm run build -w @turbo-kids/client && npm run build -w @turbo-kids/server",
+    "start": "npm run start -w @turbo-kids/server",
+    "preview": "npm run preview -w @turbo-kids/client",
+    "test": "npm run build:shared && npm run test -w @turbo-kids/server",
+    "test:integration": "node scripts/integration-test.mjs",
+    "test:race": "node scripts/autopilot-test.mjs",
+    "test:reconnect": "node scripts/reconnect-test.mjs",
+    "test:load": "node scripts/load-test.mjs",
+    "docker:build": "docker build -t turbo-kids:latest .",
+    "docker:up": "docker compose up -d --build",
+    "docker:down": "docker compose down",
+    "clean": "node -e \"const fs=require('fs');['apps/game-client/dist','apps/game-server/dist','packages/shared/dist'].forEach(p=>fs.rmSync(p,{recursive:true,force:true}))\""
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "overrides": {
+    "@colyseus/schema": "3.0.65"
+  }
+}

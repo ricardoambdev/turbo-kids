@@ -1,0 +1,32 @@
+import type { ChallengeQuestion } from "./types";
+
+/** Banco de perguntas inicial, adequado a crianças de 6 a 8 anos. */
+export const DEFAULT_QUESTIONS: ChallengeQuestion[] = [
+  { id: "q-math-1", category: "matematica", difficulty: "facil", question: "Quanto é 2 + 3?", alternatives: ["4", "5", "6", "7"], correctAnswer: 1, active: true },
+  { id: "q-math-2", category: "matematica", difficulty: "facil", question: "Quanto é 10 - 4?", alternatives: ["5", "6", "7", "8"], correctAnswer: 1, active: true },
+  { id: "q-math-3", category: "matematica", difficulty: "facil", question: "Quanto é 3 + 3 + 3?", alternatives: ["6", "8", "9", "12"], correctAnswer: 2, active: true },
+  { id: "q-math-4", category: "matematica", difficulty: "medio", question: "Qual número vem depois do 19?", alternatives: ["18", "20", "21", "30"], correctAnswer: 1, active: true },
+  { id: "q-math-5", category: "matematica", difficulty: "medio", question: "Quanto é 5 x 2?", alternatives: ["7", "9", "10", "12"], correctAnswer: 2, active: true },
+  { id: "q-math-6", category: "matematica", difficulty: "facil", question: "Quantos lados tem um triângulo?", alternatives: ["2", "3", "4", "5"], correctAnswer: 1, active: true },
+  { id: "q-port-1", category: "portugues", difficulty: "facil", question: "Qual palavra começa com a letra B?", alternatives: ["Casa", "Bola", "Dado", "Faca"], correctAnswer: 1, active: true },
+  { id: "q-port-2", category: "portugues", difficulty: "facil", question: "Qual é a primeira letra da palavra GATO?", alternatives: ["A", "G", "O", "T"], correctAnswer: 1, active: true },
+  { id: "q-port-3", category: "portugues", difficulty: "medio", question: "Qual palavra rima com JANELA?", alternatives: ["PORTa", "PANELA", "JOGO", "MESA"], correctAnswer: 1, active: true },
+  { id: "q-port-4", category: "portugues", difficulty: "medio", question: "Quantas sílabas tem a palavra BORBOLETA?", alternatives: ["2", "3", "4", "5"], correctAnswer: 2, active: true },
+  { id: "q-port-5", category: "portugues", difficulty: "facil", question: "Qual é o plural de FLOR?", alternatives: ["FLORES", "FLORA", "FLORIR", "FLORZINHA"], correctAnswer: 0, active: true },
+  { id: "q-port-6", category: "portugues", difficulty: "medio", question: "Qual palavra está escrita corretamente?", alternatives: ["ESCOLA", "ISCOLA", "ESCCOLA", "ESKOLA"], correctAnswer: 0, active: true },
+  { id: "q-cien-1", category: "ciencias", difficulty: "facil", question: "Qual animal vive na água?", alternatives: ["Leão", "Peixe", "Gato", "Macaco"], correctAnswer: 1, active: true },
+  { id: "q-cien-2", category: "ciencias", difficulty: "facil", question: "Quantas patas tem um cachorro?", alternatives: ["2", "3", "4", "5"], correctAnswer: 2, active: true },
+  { id: "q-cien-3", category: "ciencias", difficulty: "facil", question: "Qual é a cor das folhas de uma árvore saudável?", alternatives: ["Roxa", "Azul", "Verde", "Preta"], correctAnswer: 2, active: true },
+  { id: "q-cien-4", category: "ciencias", difficulty: "medio", question: "O que o planeta Terra faz ao redor do Sol?", alternatives: ["Nada", "Gira", "Dorme", "Para"], correctAnswer: 1, active: true },
+  { id: "q-cien-5", category: "ciencias", difficulty: "medio", question: "Qual destes é um animal mamífero?", alternatives: ["Sapo", "Galinha", "Golfinho", "Peixe"], correctAnswer: 2, active: true },
+  { id: "q-geral-1", category: "geral", difficulty: "facil", question: "Quantos dias tem uma semana?", alternatives: ["5", "6", "7", "8"], correctAnswer: 2, active: true },
+  { id: "q-geral-2", category: "geral", difficulty: "facil", question: "Qual é a cor do céu em um dia bonito?", alternatives: ["Verde", "Azul", "Vermelho", "Rosa"], correctAnswer: 1, active: true },
+  { id: "q-geral-3", category: "geral", difficulty: "facil", question: "Quantas rodas tem um carro?", alternatives: ["2", "3", "4", "6"], correctAnswer: 2, active: true },
+  { id: "q-geral-4", category: "geral", difficulty: "medio", question: "Qual é o maior animal do mundo?", alternatives: ["Elefante", "Girafa", "Baleia-azul", "Leão"], correctAnswer: 2, active: true },
+  { id: "q-geral-5", category: "geral", difficulty: "facil", question: "Em qual estação do ano faz mais calor?", alternatives: ["Inverno", "Outono", "Primavera", "Verão"], correctAnswer: 3, active: true },
+  { id: "q-log-1", category: "logica", difficulty: "facil", question: "Complete a sequência: 1, 2, 3, 4, ...", alternatives: ["5", "6", "7", "8"], correctAnswer: 0, active: true },
+  { id: "q-log-2", category: "logica", difficulty: "medio", question: "Complete: 2, 4, 6, 8, ...", alternatives: ["9", "10", "11", "12"], correctAnswer: 1, active: true },
+  { id: "q-log-3", category: "logica", difficulty: "facil", question: "Se hoje é segunda-feira, amanhã será...", alternatives: ["Domingo", "Terça-feira", "Quarta-feira", "Sábado"], correctAnswer: 1, active: true },
+  { id: "q-log-4", category: "logica", difficulty: "medio", question: "Qual figura tem 4 lados iguais?", alternatives: ["Triângulo", "Círculo", "Quadrado", "Estrela"], correctAnswer: 2, active: true },
+  { id: "q-log-5", category: "logica", difficulty: "facil", question: "O que vem antes do número 10?", alternatives: ["8", "9", "11", "12"], correctAnswer: 1, active: true },
+];

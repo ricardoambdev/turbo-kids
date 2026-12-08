@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0a1024" />
+    <title>TURBO KIDS — Telão</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📺</text></svg>" />
+  </head>
+  <body class="screen-page">
+    <canvas id="screen-canvas" class="screen-canvas"></canvas>
+
+    <div id="screen-setup" class="screen-setup">
+      <div class="setup-glow"></div>
+      <div class="setup-card">
+        <div class="setup-logo">TURBO<span>KIDS</span></div>
+        <p class="setup-sub">MODO TELÃO • TRANSMISSÃO AO VIVO</p>
+        <div class="setup-form">
+          <label>
+            <span>Código da sala</span>
+            <input id="setup-code" maxlength="8" placeholder="ABCD" autocomplete="off" spellcheck="false" />
+          </label>
+          <button id="setup-connect" class="setup-btn">CONECTAR TELÃO</button>
+        </div>
+        <button id="setup-quick" class="setup-link">Entrar na sala que estiver aberta</button>
+        <p id="setup-error" class="setup-error"></p>
+        <div class="setup-hint">
+          <span>1. Abra o painel do professor</span>
+          <span>2. Crie uma sala e inicie a corrida</span>
+          <span>3. Deixe esta tela no projetor</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="screen-hud" class="screen-hud hidden">
+      <header class="screen-header">
+        <div class="screen-brand">TURBO<span>KIDS</span></div>
+        <div class="screen-room">
+          <small>SALA</small>
+          <b id="screen-code">----</b>
+          <span id="screen-room-name">Corrida Turbo Kids</span>
+        </div>
+        <div class="screen-status">
+          <span class="live-dot"></span>
+          <span id="screen-phase">AO VIVO</span>
+        </div>
+      </header>
+
+      <section class="screen-left">
+        <div class="screen-timer" id="screen-timer">00:00.0</div>
+        <div class="screen-stats">
+          <div class="stat"><small>VOLTA</small><b id="screen-lap">1/3</b></div>
+          <div class="stat"><small>PILOTOS</small><b id="screen-players">0</b></div>
+          <div class="stat"><small>LÍDER</small><b id="screen-leader">—</b></div>
+        </div>
+        <div id="screen-event" class="screen-event hidden">
+          <span id="screen-event-emoji">🌟</span>
+          <div><b id="screen-event-name">Evento</b><small id="screen-event-desc"></small></div>
+        </div>
+        <div id="screen-challenge" class="screen-challenge hidden">
+          <div class="screen-challenge-head">🧠 DESAFIO TURBO <span id="screen-challenge-timer">12s</span></div>
+          <p id="screen-challenge-question"></p>
+          <div id="screen-challenge-options" class="screen-challenge-options"></div>
+        </div>
+      </section>
+
+      <aside class="screen-ranking">
+        <h2>CLASSIFICAÇÃO</h2>
+        <div id="screen-ranking-list" class="screen-ranking-list"></div>
+        <div class="ranking-footer"><span class="live-dot"></span> AO VIVO • REDE LOCAL</div>
+      </aside>
+
+      <div id="screen-toast" class="screen-toast hidden"></div>
+
+      <div class="screen-camera">
+        <button data-cam="auto" class="active">AUTO</button>
+        <button data-cam="overview">1 GERAL</button>
+        <button data-cam="leader">2 LÍDER</button>
+        <button data-cam="battle">3 DISPUTA</button>
+        <button data-cam="finish">4 CHEGADA</button>
+        <button data-cam="fullscreen" title="Tela cheia">⛶</button>
+      </div>
+
+      <div id="screen-waiting" class="screen-waiting">
+        <div class="waiting-card">
+          <span class="eyebrow">AGUARDANDO</span>
+          <h2 id="screen-waiting-title">O professor vai iniciar a corrida…</h2>
+          <p id="screen-waiting-sub">Use o código <b id="screen-waiting-code">----</b> para entrar no jogo.</p>
+          <div id="screen-waiting-players" class="waiting-players"></div>
+        </div>
+      </div>
+
+      <div id="screen-results" class="screen-results hidden">
+        <div class="screen-results-head">
+          <span class="eyebrow">🏁 RESULTADO FINAL</span>
+          <h2>Pódio do Parque Turbo</h2>
+        </div>
+        <div id="screen-podium" class="screen-podium"></div>
+        <div id="screen-results-list" class="screen-results-list"></div>
+      </div>
+    </div>
+
+    <div id="screen-fatal" class="screen-fatal hidden">
+      <div>
+        <h1>📡 Conexão perdida</h1>
+        <p id="screen-fatal-message">O telão perdeu a conexão com a sala.</p>
+        <button id="screen-fatal-button" class="setup-btn">RECONECTAR</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/screen.ts"></script>
+  </body>
+</html>
