@@ -93,7 +93,9 @@ async function main() {
 
   const client = new Client(BASE);
   const roomA = await client.joinById(created.roomId, { nickname: "TesteA", character: "lion", vehicle: "sport" });
-  const roomB = await client.joinById(created.roomId, { nickname: "TesteB", character: "panda", vehicle: "buggy" });\n  roomA.onMessage("*", () => {});\n  roomB.onMessage("*", () => {});
+  const roomB = await client.joinById(created.roomId, { nickname: "TesteB", character: "panda", vehicle: "buggy" });
+  roomA.onMessage("*", () => {});
+  roomB.onMessage("*", () => {});
   check("dois pilotos conectados", roomA.sessionId !== roomB.sessionId);
 
   await sleep(400);
@@ -109,7 +111,8 @@ async function main() {
   const fox = readyState.players.find((p) => p.nickname === "TesteA");
   check("seleção de personagem aplicada", fox.character === "fox" && fox.vehicle === "future");
 
-  const spectator = await client.joinById(created.roomId, { spectator: true });\n  spectator.onMessage("*", () => {});
+  const spectator = await client.joinById(created.roomId, { spectator: true });
+  spectator.onMessage("*", () => {});
   await sleep(200);
   check("telão/expectador conectado", spectator.state.spectators === 1);
 
