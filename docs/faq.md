@@ -126,6 +126,10 @@ O professor escolhe várias pistas; os pilotos correm todas em sequência e soma
 - Recarregue a página do telão; ele não afeta a corrida.
 - Use os botões de câmera ou a tecla **A** para o modo automático.
 
+### Câmera mudando de lado
+
+A câmera acompanha a direção real do movimento com inércia e sem inclinação lateral brusca. Se o kart sair da pista e derrapar muito, a câmera pode acompanhar o deslize; pressione **R** para voltar ao traçado.
+
 ### O jogo está lento
 
 - Mude a qualidade gráfica para **Baixa** antes de entrar.
@@ -138,6 +142,18 @@ O professor escolhe várias pistas; os pilotos correm todas em sequência e soma
 ### Não ouço som
 
 O navegador exige interação para liberar áudio. Clique na página, use o botão 🔊 no HUD e verifique o volume do sistema.
+
+### Não ouço o motor ou a derrapagem
+
+- O som do motor só toca durante a corrida (não no lobby).
+- O chiado de pneus aparece quando o kart derrapa de verdade; em curvas suaves pode não soar.
+- Verifique se o botão 🔊 está ativo e se o navegador não está silenciando a aba.
+
+### A música de fim de corrida não toca
+
+- Ela é o arquivo `resources/music_endrace.mp3`, copiado para `public/sounds/music_endrace.mp3`.
+- O navegador pode bloquear reprodução automática até o primeiro clique; clique no botão de som.
+- No telão, use o botão de som ao lado dos controles de câmera.
 
 ## Sala e conexão
 

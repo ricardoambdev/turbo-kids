@@ -39,6 +39,8 @@ O TURBO KIDS é organizado como um **monorepositório** com três aplicações n
 - Comunicação:
   - REST (`/api/*`) para salas, login e dados administrativos.
   - WebSocket (Colyseus) para estado do jogo e mensagens de evento.
+- Câmera em terceira pessoa com yaw suavizado pela direção real do movimento, sem roll.
+- Áudio sintetizado via WebAudio (motor/aceleração/derrapagem/partida) e música de fim de corrida em MP3 (`public/sounds/music_endrace.mp3`).
 - Perfil local do piloto (`localStorage`): carteira de moedas e acessórios comprados na garagem.
 
 ### 2.2 Servidor multiplayer (`apps/game-server`)
@@ -235,8 +237,8 @@ apps/game-client/src/
 │   └── renderer.ts     # WebGLRenderer + câmera + qualidade
 ├── net/api.ts          # cliente REST
 ├── profile.ts          # carteira e acessórios (localStorage)
+├── audio.ts            # motor, derrapagem, partida e música final
 ├── styles/             # main.css, screen.css, admin.css
-├── audio.ts            # efeitos sintetizados (WebAudio)
 ├── main.ts             # jogo do aluno
 ├── screen.ts           # telão
 └── admin.ts            # painel do professor

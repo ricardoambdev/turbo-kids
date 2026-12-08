@@ -199,7 +199,17 @@ A pontuação da corrida é calculada no servidor. A carteira do perfil é credi
 - Ao terminar a última pista, o telão e os pilotos mostram a **classificação final**.
 - **Reiniciar sala** zera o campeonato e volta para a primeira pista.
 
-## 13. Conquistas
+## 13. Áudio
+
+- O motor sintetizado reage à velocidade e ao acelerador.
+- A derrapagem gera chiado de pneus proporcional ao ângulo de deslize.
+- Ao largar, o carro dá a partida com motor de arranque e aceleração.
+- Ao final, toca a música `music_endrace.mp3` (arquivo em `resources/`, publicado em `public/sounds/`).
+- O botão 🔊 no HUD liga/desliga todos os sons do jogador.
+- No telão, o botão de som fica ao lado dos controles de câmera.
+- O navegador exige uma interação para liberar áudio; clique na página ou no botão de som se necessário.
+
+## 14. Conquistas
 
 - 🏆 **Campeão da Corrida** — 1º lugar.
 - 🥇 **Pódio** — top 3.
@@ -209,7 +219,7 @@ A pontuação da corrida é calculada no servidor. A carteira do perfil é credi
 - 🛡️ **Inabalável** — usou escudo.
 - 💪 **Na Pista** — participou, mas não concluiu antes do encerramento.
 
-## 14. Quedas de conexão
+## 15. Quedas de conexão
 
 - O servidor mantém a vaga por **25 s**.
 - O veículo fica parado durante a queda.
@@ -217,7 +227,7 @@ A pontuação da corrida é calculada no servidor. A carteira do perfil é credi
 - Ao reconectar, o piloto retorna com a mesma sessão, posição, volta e pontuação.
 - Após o prazo, o jogador é removido e o campeonato continua com os demais.
 
-## 15. Telão
+## 16. Telão
 
 O telão é um espectador independente, com:
 
@@ -228,3 +238,4 @@ O telão é um espectador independente, com:
 - contagem de pilotos respondendo aos desafios;
 - pódio final e classificação do campeonato;
 - controle manual pelas teclas **1–4** e modo automático com **A**.
+

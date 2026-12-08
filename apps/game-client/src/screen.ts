@@ -23,6 +23,7 @@ import { api } from "./net/api";
 import { TrackWorld } from "./engine/world";
 import { GameRenderer } from "./engine/renderer";
 import { createKart, createNameTag, type KartModel } from "./engine/kart";
+import { isMuted, setMuted, playEndMusic, stopEndMusic } from "./audio";
 
 interface NetPlayer {
   nickname: string;
@@ -153,6 +154,13 @@ function setupUi(): void {
 
   $("screen-fatal-button").addEventListener("click", () => location.reload());
 
+  $("screen-sound").addEventListener("click", () => {
+    const next = !isMuted();
+    setMuted(next);
+    $("screen-sound").textContent = next ? "🔇" : "🔊";
+    if (!next && resultsShown) playEndMusic();
+  });
+
   document.querySelectorAll<HTMLButtonElement>(".screen-camera [data-cam]").forEach((button) => {
     button.addEventListener("click", () => {
       const mode = button.dataset.cam as CameraKind | "auto" | "fullscreen";
@@ -279,6 +287,7 @@ function setupRoom(joined: Room<NetState>): void {
   });
   joined.onMessage("race:start", () => {
     hideResults();
+    stopEndMusic();
     showToast("🏁 VAI COMEÇAR! BOA SORTE, PILOTOS!", 2200);
     if (autoCamera) {
       cameraKind = "leader";
@@ -533,11 +542,13 @@ function showResults(payload: RaceEndPayload): void {
   }
 
   $("screen-results").classList.remove("hidden");
+  playEndMusic();
 }
 
 function hideResults(): void {
   resultsShown = false;
   $("screen-results").classList.add("hidden");
+  stopEndMusic();
 }
 
 function escapeHtml(value: string): string {

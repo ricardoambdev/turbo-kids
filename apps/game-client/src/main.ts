@@ -34,7 +34,7 @@ import { api } from "./net/api";
 import { TrackWorld } from "./engine/world";
 import { GameRenderer } from "./engine/renderer";
 import { createKart, createNameTag, type KartModel } from "./engine/kart";
-import { isMuted, setMuted, sfx } from "./audio";
+import { isMuted, setMuted, sfx, playEndMusic, stopEndMusic, startEngineSound, stopEngineSound, updateEngineSound } from "./audio";
 import { addCoins, buyAccessory, loadProfile, saveProfile, type PlayerProfile } from "./profile";
 
 /* ------------------------------- tipos --------------------------------- */
@@ -301,6 +301,9 @@ let pendingWorldSync: {
 let garageOpen = false;
 let lastUiKey = "";
 let loopStarted = false;
+let camYaw = 0;
+let camReady = false;
+const camLookPoint = new THREE.Vector3();
 
 let startPoint = currentTrack.samples[0];
 
@@ -456,6 +459,8 @@ function setupRoom(joined: Room<NetState>, client: Client): void {
   resultsShown = false;
 
   init3d(joined.state?.trackId || DEFAULT_TRACK_ID);
+  stopEngineSound();
+  stopEndMusic();
   hideAllScreens();
   homeEl.classList.add("hidden");
   lobbyEl.classList.remove("hidden");
@@ -469,6 +474,9 @@ function setupRoom(joined: Room<NetState>, client: Client): void {
     const self = state?.players?.get(myId);
     if (!self?.inRace) return;
     local.active = false;
+    camReady = false;
+    stopEndMusic();
+    sfx.carStart();
     showCountdown("VAI!", true);
     sfx.go();
   });
@@ -500,6 +508,9 @@ function setupRoom(joined: Room<NetState>, client: Client): void {
     hudEl.classList.add("hidden");
     lobbyEl.classList.remove("hidden");
     local.active = false;
+    camReady = false;
+    stopEngineSound();
+    stopEndMusic();
     hideChallenge(true);
   });
   joined.onMessage("race:paused", () => $("paused").classList.remove("hidden"));
@@ -598,6 +609,8 @@ function setupRoom(joined: Room<NetState>, client: Client): void {
   });
 
   joined.onLeave((code) => {
+    stopEngineSound();
+    stopEndMusic();
     if (leaving) return;
     void reconnectAfterDrop(joined, client, code);
   });
@@ -1019,6 +1032,7 @@ function loop(now: number): void {
   if (state.trackId && state.trackId !== currentTrack.info.id) {
     ensureTrackWorld(state.trackId);
     local.active = false;
+    camReady = false;
     applyWorldSync();
     showToast(`🏁 Pista: ${state.trackName}`, 2600);
   }
@@ -1034,10 +1048,12 @@ function loop(now: number): void {
     if (state.phase === "countdown") {
       local.active = false;
       resetLocal(self);
+      camReady = false;
       hideChallenge(true);
     } else if (state.phase === "racing" && previousPhase === "countdown") {
       resetLocal(self);
       local.active = !!self?.inRace;
+      camReady = false;
     } else if (state.phase === "waiting") {
       raceEndData = null;
       resultsShown = false;
@@ -1117,6 +1133,23 @@ function loop(now: number): void {
   }
 
   world.update(dt, elapsed);
+
+  const engineActive =
+    !!self?.inRace &&
+    !self.finished &&
+    (state.phase === "racing" || state.phase === "paused");
+  if (engineActive) {
+    startEngineSound();
+    updateEngineSound(
+      local.active ? local.speed : self.speed,
+      keys.forward && !self.challengeBlocked,
+      self.boost > 0,
+      Math.abs(local.drift),
+      state.phase === "paused",
+    );
+  } else {
+    stopEngineSound();
+  }
 
   if (showHud) {
     updateHud(state, self);
@@ -1268,6 +1301,7 @@ function updateCamera(dt: number, state: NetState, chaseSelf: NetPlayer | undefi
     camera.position.lerp(desired, 1 - Math.exp(-dt * 2));
     const lookTarget = new THREE.Vector3(gridX, 1.6, gridZ);
     camera.lookAt(lookTarget);
+    camReady = false;
     if (camera.fov !== 62) {
       camera.fov = 62;
       camera.updateProjectionMatrix();
@@ -1278,42 +1312,55 @@ function updateCamera(dt: number, state: NetState, chaseSelf: NetPlayer | undefi
   const targetPos = chaseSelf
     ? new THREE.Vector3(local.x, 0, local.z)
     : new THREE.Vector3(startPoint.x, 0, startPoint.z);
-  const heading = chaseSelf ? local.heading : startPoint.heading;
-  const forward = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading));
-  const speed = chaseSelf?.speed ?? 0;
-  const behind = 9.2 + Math.min(2.8, Math.max(0, speed) * 0.06);
+  const speed = chaseSelf ? Math.abs(local.speed) : 0;
+  const targetYaw = chaseSelf ? local.moveHeading || local.heading : startPoint.heading;
+
+  if (!camReady) {
+    camYaw = targetYaw;
+    camReady = true;
+  }
+  // A câmera acompanha a direção real do movimento com atraso suave.
+  // Não usamos roll: isso evitava a sensação de "tela virando de lado".
+  camYaw = lerpAngle(camYaw, targetYaw, 1 - Math.exp(-dt * 3.4));
+
+  const camForward = new THREE.Vector3(Math.sin(camYaw), 0, Math.cos(camYaw));
+  const behind = 9.2 + Math.min(2.8, speed * 0.06);
   const desired = targetPos
     .clone()
-    .addScaledVector(forward, -behind)
+    .addScaledVector(camForward, -behind)
     .add(new THREE.Vector3(0, 4.3 + Math.min(0.7, speed * 0.014), 0));
 
   if (performance.now() < shakeUntil) {
-    desired.x += (Math.random() - 0.5) * 0.7;
-    desired.y += (Math.random() - 0.5) * 0.5;
-    desired.z += (Math.random() - 0.5) * 0.7;
+    desired.x += (Math.random() - 0.5) * 0.55;
+    desired.y += (Math.random() - 0.5) * 0.35;
+    desired.z += (Math.random() - 0.5) * 0.55;
   }
 
-  camera.position.lerp(desired, 1 - Math.exp(-dt * 8.5));
-  const lookAt = targetPos
+  if (camera.position.distanceTo(desired) > 35) {
+    camera.position.copy(desired);
+    camLookPoint.copy(targetPos).add(new THREE.Vector3(0, 1.35, 0));
+  } else {
+    camera.position.lerp(desired, 1 - Math.exp(-dt * 5.4));
+  }
+
+  const lookTarget = targetPos
     .clone()
-    .addScaledVector(forward, 6.5)
-    .add(new THREE.Vector3(0, 1.35, 0));
-  camera.lookAt(lookAt);
+    .addScaledVector(camForward, 7)
+    .add(new THREE.Vector3(0, 1.45, 0));
+  camLookPoint.lerp(lookTarget, 1 - Math.exp(-dt * 6.5));
+  camera.lookAt(camLookPoint);
 
-  const targetFov = 64 + Math.min(12, Math.max(0, speed) * 0.28) + (chaseSelf?.boost ? 3 : 0);
-  camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 4);
+  const targetFov = 63 + Math.min(8, speed * 0.2) + (chaseSelf?.boost ? 2 : 0);
+  camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 3);
   camera.updateProjectionMatrix();
-
-  if (state.phase === "racing" && chaseSelf) {
-    const steer = steerScreen();
-    camera.rotation.z += (-steer * 0.008 - camera.rotation.z) * Math.min(1, dt * 5);
-  }
 }
 
 /* -------------------------------- resultados ---------------------------- */
 
 function showResults(payload: RaceEndPayload): void {
   if (!payload?.results) return;
+  stopEngineSound();
+  playEndMusic();
   const sorted = [...payload.results].sort((a, b) => a.position - b.position);
   resultsShown = true;
   hudEl.classList.add("hidden");
@@ -1457,6 +1504,8 @@ function bindUi(): void {
 
   $("leave-btn").addEventListener("click", () => {
     leaving = true;
+    stopEngineSound();
+    stopEndMusic();
     void room?.leave();
     room = null;
     store(KEYS.nickname, nickname);
@@ -1496,6 +1545,8 @@ function bindUi(): void {
 
   $("results-home").addEventListener("click", () => {
     leaving = true;
+    stopEngineSound();
+    stopEndMusic();
     void room?.leave();
     room = null;
     location.reload();
@@ -1588,3 +1639,5 @@ function bindUi(): void {
 
 initHome();
 bindUi();
+
+

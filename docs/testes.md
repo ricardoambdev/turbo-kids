@@ -175,6 +175,8 @@ Saída de referência (executada neste projeto):
 5. Verifique:
    - karts e nomes;
    - HUD (volta, lugar, tempo, item, minimapa, pista);
+   - câmera acompanhando sem virar de lado bruscamente;
+   - som de partida, motor/aceleração e derrapagem;
    - setas, espaço e derrapagem nas curvas;
    - jogador não pronto permanece no hall;
    - entrada em caixas e coleta de moedas;
@@ -183,7 +185,7 @@ Saída de referência (executada neste projeto):
    - evento após ~22 s;
    - telão alternando câmeras;
    - pausa e retomada;
-   - pódio, histórico e classificação do campeonato.
+   - pódio, música de encerramento, histórico e classificação do campeonato.
 
 ### Dica para avaliar sem jogar
 

@@ -16,6 +16,8 @@ TURBO KIDS é uma plataforma de corrida arcade pensada para crianças de 6 a 8 a
 - 🛠️ **Garagem com moedas persistentes**: cada piloto acumula moedas no próprio navegador e compra acessórios de performance.
 - 👥 **Até 30 jogadores** na mesma sala, validado por teste de carga automatizado.
 - 🎮 **Servidor autoritativo** em Node.js + Colyseus: física, colisões, voltas, itens e pontuação são calculados no servidor.
+- 🎥 **Câmera suavizada** em terceira pessoa, com acompanhamento por inércia e sem inclinação lateral brusca.
+- 🔊 **Som de motor, aceleração, derrapagem e partida**, além da música de encerramento (`music_endrace.mp3`).
 - 🌬️ **Derrapagem arcade**: curvas fechadas exigem frear e dosar a direção.
 - 🧠 **Desafios educativos bloqueantes**: o kart para até o piloto acertar; errou, vem outra pergunta.
 - ⚡ **Itens e eventos especiais**: turbo, escudo, foguete, ímã, estrela, chuva de moedas, portal e mais.
@@ -152,10 +154,13 @@ turbo-kids/
 │   │   ├── index.html        # Jogo do aluno
 │   │   ├── screen.html       # Telão
 │   │   ├── admin.html        # Painel do professor
+│   │   ├── public/sounds/    # Música de fim de corrida (MP3)
 │   │   └── src/
-│   │       ├── engine/       # Pista 3D, karts, renderer
+│   │       ├── engine/       # Pistas 3D, karts, renderer
 │   │       ├── net/          # API REST
 │   │       ├── styles/       # CSS das três telas
+│   │       ├── audio.ts      # Motor, derrapagem, partida e música
+│   │       ├── profile.ts    # Carteira e acessórios locais
 │   │       ├── main.ts
 │   │       ├── screen.ts
 │   │       └── admin.ts
