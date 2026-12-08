@@ -185,3 +185,28 @@ Saída de referência (executada neste projeto):
 - O schema foi fixado em `@colyseus/schema@3.0.65` para compatibilidade com `@colyseus/core@0.16.22` e `colyseus.js@0.16.22`.
 - O teste de carga não substitui um teste real em 30 computadores, mas valida o caminho de rede, estado e simulação com 30 sessões simultâneas.
 
+## 11. Integração contínua (GitHub Actions)
+
+O workflow `.github/workflows/ci.yml` roda a cada push em `main`:
+
+1. `npm ci`;
+2. `npm run build` (shared + cliente + servidor);
+3. `npm test` (unidades);
+4. sobe o servidor em segundo plano;
+5. `integration-test.mjs`;
+6. `reconnect-test.mjs`;
+7. `autopilot-test.mjs`.
+
+O badge de status está no topo do [README](../README.md). Na última execução, todos os passos passaram.
+
+Para reproduzir o CI localmente:
+
+```bash
+npm run build
+npm test
+npm start   # em outro terminal
+node scripts/integration-test.mjs
+node scripts/reconnect-test.mjs
+node scripts/autopilot-test.mjs
+```
+

@@ -187,6 +187,8 @@ Resultado dos testes executados neste projeto:
 
 Detalhes em [docs/testes.md](docs/testes.md).
 
+O workflow de **GitHub Actions** (`.github/workflows/ci.yml`) executa a cada push: instalação, build, testes de unidade, integração, reconexão e corrida completa com piloto automático.
+
 ## 📚 Documentação
 
 | Documento | Conteúdo |
