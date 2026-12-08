@@ -11,27 +11,35 @@ TURBO KIDS é uma plataforma de corrida arcade pensada para crianças de 6 a 8 a
 ## ✨ Destaques
 
 - 🏁 **Corrida 3D** com Three.js, câmera em terceira pessoa e karts procedurais (sem download de modelos).
+- 🗺️ **10 pistas** com temas e traçados próprios, de curvas abertas a chicanes apertadas.
+- 🏆 **Campeonato**: o professor escolhe as pistas e os pilotos somam pontos em todas as rodadas.
+- 🛠️ **Garagem com moedas persistentes**: cada piloto acumula moedas no próprio navegador e compra acessórios de performance.
 - 👥 **Até 30 jogadores** na mesma sala, validado por teste de carga automatizado.
 - 🎮 **Servidor autoritativo** em Node.js + Colyseus: física, colisões, voltas, itens e pontuação são calculados no servidor.
-- 🧠 **Desafios educativos** de Matemática, Português, Ciências, Conhecimentos Gerais e Raciocínio Lógico.
+- 🌬️ **Derrapagem arcade**: curvas fechadas exigem frear e dosar a direção.
+- 🧠 **Desafios educativos bloqueantes**: o kart para até o piloto acertar; errou, vem outra pergunta.
 - ⚡ **Itens e eventos especiais**: turbo, escudo, foguete, ímã, estrela, chuva de moedas, portal e mais.
 - 📺 **Telão independente** com câmeras cinematográficas, classificação ao vivo, pódio e animações.
-- 🧑‍🏫 **Painel do professor**: criar salas, iniciar/pausar/encerrar, remover jogadores, gerenciar perguntas e consultar histórico.
+- 🧑‍🏫 **Painel do professor**: criar salas e campeonatos, iniciar/pausar/encerrar, remover jogadores, gerenciar perguntas e consultar histórico.
 - 🔌 **Reconexão automática** do piloto e tolerância de 25 s para quedas de rede.
 - 📶 **Funciona sem internet** durante as partidas: todos os recursos são locais.
 - 🐳 **Docker** pronto para instalar em qualquer servidor Linux/Windows com Docker.
 
-| Sala de espera | Corrida |
+| Sala de espera | Garagem |
 |---|---|
-| ![Lobby](docs/images/lobby.png) | ![Corrida](docs/images/corrida.png) |
+| ![Lobby](docs/images/lobby.png) | ![Garagem](docs/images/garagem.png) |
+
+| Corrida | Desafio bloqueante |
+|---|---|
+| ![Corrida](docs/images/corrida.png) | ![Desafio](docs/images/desafio.png) |
 
 | Telão | Pódio |
 |---|---|
 | ![Telão](docs/images/telao.png) | ![Resultados](docs/images/resultados.png) |
 
-| Painel do professor |
-|---|
-| ![Painel](docs/images/painel.png) |
+| Painel do professor | Campeonato |
+|---|---|
+| ![Painel](docs/images/painel.png) | ![Campeonato](docs/images/painel-campeonato.png) |
 
 ## 🧰 Stack
 
@@ -113,12 +121,15 @@ npm run dev
 ## 🎓 Como usar na aula
 
 1. **Professor:** abra `/admin`, entre com a senha e crie uma partida.
-2. Escolha nome, voltas, limite de pilotos, tempo máximo e desafios.
+2. Escolha **Corrida única** ou **Campeonato**, as pistas, voltas (até 15), limite de pilotos, tempo máximo e desafios.
 3. Informe o **código da sala** aos alunos (ou compartilhe o link `/`).
 4. Abra o **telão** em `/screen?code=CODIGO` no projetor.
 5. Os alunos entram em `/`, digitam o apelido, escolhem personagem/veículo e clicam em **JOGAR**.
-6. Quando todos estiverem prontos, o professor clica em **Iniciar corrida**.
-7. Ao final, o pódio aparece no telão e no computador de cada piloto. Use **Reiniciar sala** para a próxima turma.
+6. Quem vai correr clica em **ESTOU PRONTO**. Ao iniciar, o professor entra apenas com os pilotos prontos; os demais ficam no hall até a próxima corrida.
+7. Durante o hall, os pilotos usam as moedas do perfil na **Garagem** para comprar acessórios de performance.
+8. Quando há um desafio, o kart para até o piloto acertar. Se errar, recebe outra pergunta.
+9. No campeonato, ao final de cada pista o professor clica em **Próxima pista**. As compras feitas no hall valem para as próximas rodadas.
+10. Ao final, o pódio e a classificação do campeonato aparecem no telão e nos computadores. Use **Reiniciar sala** para a próxima turma.
 
 ## ⌨️ Controles
 
@@ -130,7 +141,7 @@ npm run dev
 | Espaço | Usar item especial |
 | R | Voltar para a pista (se ficar preso) |
 
-Os controles são liberados automaticamente quando a janela perde o foco.
+As curvas fechadas exigem frear: o kart **derrapa** quando você entra rápido demais. A garagem permite comprar pneus, motor e outros acessórios para melhorar o desempenho. Os controles são liberados automaticamente quando a janela perde o foco.
 
 ## 📁 Estrutura do projeto
 
@@ -168,26 +179,28 @@ turbo-kids/
 Com o servidor rodando em outro terminal:
 
 ```bash
-npm test                       # unidades da pista/shared
-node scripts/integration-test.mjs  # API + 2 jogadores + pausa + histórico
-node scripts/autopilot-test.mjs    # corrida completa: voltas, itens, desafios, pódio
-node scripts/reconnect-test.mjs    # queda e reconexão no meio da corrida
-node scripts/load-test.mjs         # 30 pilotos simultâneos
+npm test                              # unidades da pista/shared
+node scripts/integration-test.mjs     # API + 2 jogadores + prontidão + pausa + histórico
+node scripts/autopilot-test.mjs       # corrida completa: voltas, itens, desafios, pódio
+node scripts/reconnect-test.mjs       # queda e reconexão no meio da corrida
+node scripts/championship-test.mjs    # campeonato, pistas, roster e 15 voltas
+node scripts/load-test.mjs            # 30 pilotos simultâneos
 ```
 
 Resultado dos testes executados neste projeto:
 
 | Teste | Resultado |
 |---|---|
-| Unidades da pista | ✅ |
-| Integração (2 pilotos, pausa, API, histórico) | ✅ |
+| Unidades da pista/shared (10 pistas) | ✅ |
+| Integração (2 pilotos, prontidão, pausa, API, histórico) | ✅ |
 | Corrida completa com piloto automático | ✅ |
 | Reconexão no meio da corrida | ✅ |
+| Campeonato com 2 pistas, roster e 15 voltas | ✅ |
 | Carga com 30 pilotos | ✅ 30/30 conectados, API < 5 ms |
 
 Detalhes em [docs/testes.md](docs/testes.md).
 
-O workflow de **GitHub Actions** (`.github/workflows/ci.yml`) executa a cada push: instalação, build, testes de unidade, integração, reconexão e corrida completa com piloto automático.
+O workflow de **GitHub Actions** (`.github/workflows/ci.yml`) executa a cada push: instalação, build, testes de unidade, integração, reconexão, campeonato e corrida completa com piloto automático.
 
 ## 📚 Documentação
 
@@ -206,17 +219,19 @@ O workflow de **GitHub Actions** (`.github/workflows/ci.yml`) executa a cada pus
 ## 🗺️ Roadmap
 
 - [ ] Migrar painel/API para Laravel + MySQL (schema em [docs/arquitetura.md](docs/arquitetura.md))
-- [ ] Múltiplas pistas e novas modalidades (futebol, atletismo, obstáculos)
-- [ ] Campeonatos e ranking entre turmas
+- [ ] Novas modalidades (futebol, atletismo, obstáculos aquáticos)
+- [ ] Ranking entre turmas e temporadas
 - [ ] Autenticação de professores e perfis de escola
 - [ ] Editor de pistas no painel
 - [ ] Modo treino individual com bots
 - [ ] Assets 3D e áudio definitivos
+- [ ] Mais acessórios e níveis de melhoria para o kart
 
 ## ⚠️ Observações importantes
 
 - Este é um **MVP** focado em estabilidade, jogabilidade e sincronização.
-- Não há coleta de dados pessoais de crianças; apenas apelido e personagem escolhidos na sessão.
+- Não há coleta de dados pessoais de crianças; apenas apelido, personagem e um perfil local de moedas/acessórios no próprio navegador.
+- As moedas e compras da garagem ficam no `localStorage` do computador do aluno; não são sincronizadas entre máquinas.
 - O jogo funciona na rede local e **não depende de internet** durante a partida.
 - Para 30 jogadores, prefira rede cabeada e um servidor com 4 núcleos / 8 GB+ de RAM.
 

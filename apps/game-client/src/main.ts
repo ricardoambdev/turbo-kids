@@ -2,25 +2,31 @@ import "./styles/main.css";
 import * as THREE from "three";
 import { Client, Room } from "colyseus.js";
 import {
+  ACCESSORIES,
   CHARACTERS,
+  DEFAULT_TRACK_ID,
   ITEMS,
   KART,
   SPECIAL_EVENTS,
-  TRACK_SAMPLES,
+  TRACKS,
   VEHICLES,
   characterById,
   clamp,
   formatTime,
+  getTrackData,
+  getTrackInfo,
   itemById,
   lerpAngle,
   ordinal,
-  trackProgress,
   vehicleById,
+  type AccessoryId,
   type ChallengeStartedPayload,
+  type ChampionshipPayload,
   type CharacterId,
   type GraphicsQuality,
   type ItemType,
   type RaceResult,
+  type TrackData,
   type VehicleId,
 } from "@turbo-kids/shared";
 import { SERVER_URL } from "./config";
@@ -29,6 +35,7 @@ import { TrackWorld } from "./engine/world";
 import { GameRenderer } from "./engine/renderer";
 import { createKart, createNameTag, type KartModel } from "./engine/kart";
 import { isMuted, setMuted, sfx } from "./audio";
+import { addCoins, buyAccessory, loadProfile, saveProfile, type PlayerProfile } from "./profile";
 
 /* ------------------------------- tipos --------------------------------- */
 
@@ -36,10 +43,13 @@ interface NetPlayer {
   nickname: string;
   character: CharacterId;
   vehicle: VehicleId;
+  accessories: string;
   x: number;
   z: number;
   heading: number;
+  moveHeading: number;
   speed: number;
+  drift: number;
   lap: number;
   place: number;
   progress: number;
@@ -54,8 +64,15 @@ interface NetPlayer {
   star: number;
   connected: boolean;
   ready: boolean;
+  inRace: boolean;
+  inChampionship: boolean;
   challengesCorrect: number;
   itemsUsed: number;
+  challengeJson: string;
+  challengeBlocked: boolean;
+  challengeAttempts: number;
+  championshipPoints: number;
+  championshipRaces: number;
 }
 
 interface PlayerMap {
@@ -67,7 +84,10 @@ interface PlayerMap {
 interface NetState {
   roomCode: string;
   roomName: string;
+  trackId: string;
+  trackName: string;
   phase: "waiting" | "countdown" | "racing" | "paused" | "finished";
+  mode: "single" | "championship";
   laps: number;
   maxPlayers: number;
   countdown: number;
@@ -79,7 +99,12 @@ interface NetState {
   activeEvent: string;
   eventRemaining: number;
   challengeJson: string;
-  challengeRemaining: number;
+  challengeBlockedCount: number;
+  challengeActiveCount: number;
+  trackIndex: number;
+  trackCount: number;
+  championshipStarted: boolean;
+  championshipComplete: boolean;
   players: PlayerMap;
 }
 
@@ -98,7 +123,9 @@ interface LocalKart {
   x: number;
   z: number;
   heading: number;
+  moveHeading: number;
   speed: number;
+  drift: number;
   active: boolean;
 }
 
@@ -107,6 +134,12 @@ interface RaceEndPayload {
   reason: string;
   roomCode: string;
   roomName: string;
+  trackId?: string;
+  trackName?: string;
+  mode?: "single" | "championship";
+  trackIndex?: number;
+  trackCount?: number;
+  championship?: ChampionshipPayload;
 }
 
 /* ------------------------------ utilidades ------------------------------ */
@@ -158,6 +191,62 @@ function hexColor(value: number): string {
   return `#${value.toString(16).padStart(6, "0")}`;
 }
 
+function updateWalletDisplay(): void {
+  for (const id of ["home-wallet", "lobby-wallet", "garage-wallet"]) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(profile.coins);
+  }
+  const resultsWallet = document.getElementById("results-wallet");
+  if (resultsWallet) resultsWallet.textContent = `🪙 Carteira: ${profile.coins}`;
+}
+
+function renderGarage(): void {
+  updateWalletDisplay();
+  const container = $("garage-items");
+  container.innerHTML = ACCESSORIES.map((accessory) => {
+    const owned = profile.owned.includes(accessory.id);
+    const canBuy = !owned && profile.coins >= accessory.price;
+    return `<div class="garage-item${owned ? " owned" : ""}">
+      <div class="garage-item-icon">${accessory.emoji}</div>
+      <div class="garage-item-info">
+        <b>${accessory.name}</b>
+        <small>${accessory.description}</small>
+        ${
+          owned
+            ? '<span class="garage-owned">✅ INSTALADO</span>'
+            : `<button class="garage-buy" data-buy="${accessory.id}" ${canBuy ? "" : "disabled"}>🪙 ${accessory.price}</button>`
+        }
+      </div>
+    </div>`;
+  }).join("");
+}
+
+function openGarage(): void {
+  garageOpen = true;
+  renderGarage();
+  $("garage-modal").classList.remove("hidden");
+  sfx.click();
+}
+
+function closeGarage(): void {
+  garageOpen = false;
+  $("garage-modal").classList.add("hidden");
+}
+
+function purchaseAccessory(id: AccessoryId): void {
+  const result = buyAccessory(profile, id);
+  if (!result.ok) {
+    showToast(result.message, 2600);
+    sfx.wrong();
+    return;
+  }
+  updateWalletDisplay();
+  renderGarage();
+  room?.send("player:loadout", { accessories: profile.owned });
+  showToast(`🛠️ ${result.message}`, 2600);
+  sfx.item();
+}
+
 /* ------------------------------- estado UI ------------------------------ */
 
 const canvas = $<HTMLCanvasElement>("game-canvas");
@@ -174,11 +263,13 @@ let character: CharacterId = loadStored(KEYS.character, CHARACTERS[0].id);
 let vehicle: VehicleId = loadStored(KEYS.vehicle, VEHICLES[0].id);
 let quality: GraphicsQuality = loadStored(KEYS.quality, "media");
 let nickname = loadStored(KEYS.nickname, randomName());
+const profile: PlayerProfile = loadProfile();
 
 let room: Room<NetState> | null = null;
 let sessionClient: Client | null = null;
 let world: TrackWorld | null = null;
 let renderer: GameRenderer | null = null;
+let currentTrack: TrackData = getTrackData(DEFAULT_TRACK_ID);
 let myId = "";
 let leaving = false;
 let lastPhase = "";
@@ -186,7 +277,7 @@ let lastCountdown = -1;
 let goTimeout = 0;
 
 const visuals = new Map<string, VisualKart>();
-const local: LocalKart = { x: 0, z: 0, heading: 0, speed: 0, active: false };
+const local: LocalKart = { x: 0, z: 0, heading: 0, moveHeading: 0, speed: 0, drift: 0, active: false };
 const keys = { forward: false, brake: false, left: false, right: false };
 let sequence = 0;
 let lastInputAt = 0;
@@ -202,14 +293,16 @@ let elapsed = 0;
 let lastFrame = performance.now();
 let currentChallengeId = "";
 let challengeAnswered = false;
-const dismissedChallenges = new Set<string>();
 let cameraMode: "orbit" | "chase" = "orbit";
 let pendingWorldSync: {
   coins: number[];
   boxes: number[];
 } | null = null;
+let garageOpen = false;
+let lastUiKey = "";
+let loopStarted = false;
 
-const startPoint = TRACK_SAMPLES[0];
+let startPoint = currentTrack.samples[0];
 
 /* ------------------------------- pickers -------------------------------- */
 
@@ -282,6 +375,7 @@ function initHome(): void {
   setMuted(!!savedMute);
   $("mute-btn").textContent = savedMute ? "🔇" : "🔊";
 
+  updateWalletDisplay();
   buildPickers();
 
   $("play-btn").addEventListener("click", () => {
@@ -325,6 +419,7 @@ async function joinGame(code: string): Promise<void> {
       nickname,
       character,
       vehicle,
+      accessories: profile.owned,
     });
     sessionClient = client;
     setupRoom(joined, client);
@@ -360,7 +455,7 @@ function setupRoom(joined: Room<NetState>, client: Client): void {
   raceEndData = null;
   resultsShown = false;
 
-  init3d();
+  init3d(joined.state?.trackId || DEFAULT_TRACK_ID);
   hideAllScreens();
   homeEl.classList.add("hidden");
   lobbyEl.classList.remove("hidden");
@@ -370,6 +465,9 @@ function setupRoom(joined: Room<NetState>, client: Client): void {
     lastCountdown = -1;
   });
   joined.onMessage("race:start", () => {
+    const state = joined.state as NetState;
+    const self = state?.players?.get(myId);
+    if (!self?.inRace) return;
     local.active = false;
     showCountdown("VAI!", true);
     sfx.go();
@@ -383,6 +481,14 @@ function setupRoom(joined: Room<NetState>, client: Client): void {
     }
   });
   joined.onMessage("race:end", (payload: RaceEndPayload) => {
+    const isParticipant = payload.results.some((result) => result.playerId === myId);
+    if (!isParticipant) {
+      raceEndData = null;
+      resultsShown = false;
+      resultsEl.classList.add("hidden");
+      showToast("🏁 A corrida terminou. Prepare-se para a próxima!", 3000);
+      return;
+    }
     raceEndData = payload;
     showResults(payload);
     sfx.finish();
@@ -416,7 +522,11 @@ function setupRoom(joined: Room<NetState>, client: Client): void {
   });
   joined.onMessage("coin:collected", (payload: { id: number; playerId: string }) => {
     world?.setCoinActive(payload.id, false);
-    if (payload.playerId === myId) sfx.coin();
+    if (payload.playerId === myId) {
+      addCoins(profile, 1);
+      updateWalletDisplay();
+      sfx.coin();
+    }
   });
   joined.onMessage("coin:respawned", (payload: { id: number }) => {
     world?.setCoinActive(payload.id, true);
@@ -453,23 +563,32 @@ function setupRoom(joined: Room<NetState>, client: Client): void {
     showToast("🌀 Portal surpresa! Todos avançaram na pista!", 2200);
   });
   joined.onMessage("challenge:started", (payload: ChallengeStartedPayload) => {
+    challengeAnswered = false;
     renderChallenge(payload);
   });
-  joined.onMessage("challenge:result", (payload: { correct: boolean; correctIndex: number; scoreGained: number }) => {
+  joined.onMessage("challenge:result", (payload: { correct: boolean; correctIndex: number; scoreGained: number; attempt?: number }) => {
     const feedback = $("challenge-feedback");
     if (payload.correct) {
       feedback.textContent = `✅ Resposta certa! +${payload.scoreGained} pontos e um turbo!`;
       feedback.style.color = "#2f7a44";
       sfx.correct();
+      window.setTimeout(() => hideChallenge(true), 1200);
     } else {
-      feedback.textContent = "❌ Quase! A resposta certa aparece no fim do desafio.";
+      feedback.textContent = "❌ Quase! Preparando outra pergunta para você…";
       feedback.style.color = "#b3263f";
       sfx.wrong();
+      const options = $("challenge-options").querySelectorAll<HTMLButtonElement>(".challenge-option");
+      options.forEach((button, index) => {
+        button.disabled = true;
+        if (index === payload.correctIndex) button.classList.add("correct");
+      });
+      challengeAnswered = false;
+      $("challenge-feedback").textContent = "❌ Quase! A resposta certa está destacada. Vem outra pergunta…";
+      $("challenge").classList.remove("hidden");
     }
   });
-  joined.onMessage("challenge:ended", (payload: { correctIndex: number }) => {
-    if (currentChallengeId) dismissedChallenges.add(currentChallengeId);
-    revealChallengeAnswer(payload.correctIndex);
+  joined.onMessage("challenge:cleared", () => {
+    window.setTimeout(() => hideChallenge(true), 900);
   });
   joined.onMessage("race:collision", (payload: { a: string; b: string; x: number; z: number }) => {
     if (payload.a === myId || payload.b === myId) {
@@ -487,11 +606,32 @@ function setupRoom(joined: Room<NetState>, client: Client): void {
   $("lobby-room-name").textContent = joined.state?.roomName || "Corrida Turbo Kids";
 }
 
-function init3d(): void {
-  if (world && renderer) return;
-  world = new TrackWorld(quality);
-  renderer = new GameRenderer(canvas, world.scene, quality);
-  requestAnimationFrame(loop);
+function init3d(trackId: string): void {
+  ensureTrackWorld(trackId);
+  if (!renderer && world) renderer = new GameRenderer(canvas, world.scene, quality);
+  if (!loopStarted) {
+    loopStarted = true;
+    requestAnimationFrame(loop);
+  }
+}
+
+function ensureTrackWorld(trackId: string): void {
+  const data = getTrackData(trackId || DEFAULT_TRACK_ID);
+  if (world && world.track.info.id === data.info.id) return;
+  if (world) {
+    clearVisuals();
+    world.dispose();
+  }
+  currentTrack = data;
+  startPoint = data.samples[0];
+  pendingWorldSync = null;
+  world = new TrackWorld(data, quality);
+  renderer?.applyQuality(quality);
+}
+
+function clearVisuals(): void {
+  for (const visual of visuals.values()) disposeVisual(visual);
+  visuals.clear();
 }
 
 function hideAllScreens(): void {
@@ -577,6 +717,7 @@ function renderLobby(state: NetState): void {
   $("lobby-count-label").textContent = `${players.filter(([, p]) => p.connected).length} conectados • até ${state.maxPlayers}`;
 
   const self = state.players.get(myId);
+  const inHall = !!self && !self.inRace && state.phase !== "waiting";
   if (self) {
     const char = characterById(self.character);
     const veh = vehicleById(self.vehicle);
@@ -585,19 +726,47 @@ function renderLobby(state: NetState): void {
     $("my-character").textContent = `${char.name} • ${veh.name}`;
     const readyEl = $("ready-flag");
     readyEl.classList.toggle("show", self.ready);
-    const readyButton = $("ready-btn");
-    readyButton.textContent = self.ready ? "✅ PRONTO! (clique para cancelar)" : "ESTOU PRONTO!";
-    readyButton.classList.toggle("ready", self.ready);
+    const readyButton = $<HTMLButtonElement>("ready-btn");
+    if (state.mode === "championship" && state.championshipStarted) {
+      readyButton.disabled = true;
+      readyButton.classList.toggle("ready", self.inChampionship);
+      readyButton.textContent = self.inChampionship ? "🏆 VOCÊ ESTÁ NO CAMPEONATO" : "🏆 CAMPEONATO EM ANDAMENTO";
+    } else {
+      readyButton.disabled = false;
+      readyButton.textContent = self.ready ? "✅ PRONTO! (clique para cancelar)" : "ESTOU PRONTO!";
+      readyButton.classList.toggle("ready", self.ready);
+    }
+
+    const championshipEl = $("lobby-championship");
+    if (state.mode === "championship") {
+      championshipEl.classList.remove("hidden");
+      championshipEl.innerHTML = `🏆 <b>Campeonato</b> • Pista ${state.trackIndex}/${state.trackCount}: <b>${escapeHtml(state.trackName)}</b><br />${
+        self.inChampionship
+          ? "Você está inscrito. Aproveite o hall para comprar acessórios antes da próxima corrida."
+          : state.championshipStarted
+            ? "O campeonato já começou. Você pode torcer pelo telão e entrar em uma próxima sala."
+            : "Marque PRONTO para entrar no campeonato."
+      }`;
+    } else {
+      championshipEl.classList.add("hidden");
+    }
   }
 
   const statusText = $("lobby-status-text");
   if (state.phase === "waiting") {
-    statusText.textContent =
-      state.players.size >= 2
+    statusText.textContent = state.mode === "championship" && state.championshipStarted
+      ? `Rodada ${state.trackIndex}/${state.trackCount} • ${state.trackName}. O professor inicia quando quiser.`
+      : state.players.size >= 2
         ? "Todos na pista! Aguardando o professor iniciar…"
         : "Aguardando mais pilotos e o professor iniciar…";
-  } else if (state.phase === "countdown") {
-    statusText.textContent = "A corrida vai começar! Prepare-se!";
+  } else if (inHall) {
+    statusText.textContent = self?.ready
+      ? "Você está pronto para a próxima corrida. A atual continua em andamento."
+      : "A corrida está em andamento. Você permanece no hall até a próxima.";
+  } else if (state.phase === "finished") {
+    statusText.textContent = "Corrida encerrada. Aguarde o professor preparar a próxima.";
+  } else {
+    statusText.textContent = "Prepare-se!";
   }
 
   const container = $("lobby-players");
@@ -615,7 +784,7 @@ function renderLobby(state: NetState): void {
           <b>${escapeHtml(p.nickname)}${id === myId ? " (você)" : ""}</b>
           <span>${veh.name}</span>
         </div>
-        ${p.ready ? '<span class="player-ready">PRONTO</span>' : ""}
+        ${p.inRace ? '<span class="player-ready">NA PISTA</span>' : p.ready ? '<span class="player-ready">PRONTO</span>' : ""}
       </div>`;
     })
     .join("");
@@ -633,7 +802,9 @@ function renderChallenge(payload: ChallengeStartedPayload): void {
   const panel = $("challenge");
   panel.classList.remove("hidden");
   $("challenge-question").textContent = payload.question;
-  $("challenge-feedback").textContent = "";
+  $("challenge-feedback").textContent = "Responda para voltar à pista!";
+  $("challenge-feedback").style.color = "#45506e";
+  $("challenge-attempt").textContent = `Tentativa ${payload.attempt ?? 1}`;
   const options = $("challenge-options");
   options.innerHTML = payload.alternatives
     .map(
@@ -657,21 +828,7 @@ function answerChallenge(index: number): void {
   sfx.click();
 }
 
-function revealChallengeAnswer(correctIndex: number): void {
-  const options = $("challenge-options").querySelectorAll<HTMLButtonElement>(".challenge-option");
-  options.forEach((button, index) => {
-    button.disabled = true;
-    if (index === correctIndex) button.classList.add("correct");
-    else if (challengeAnswered) button.classList.add("wrong");
-  });
-  if (challengeAnswered) {
-    $("challenge-feedback").textContent = correctIndex >= 0 ? "A resposta certa está destacada!" : "";
-  }
-  window.setTimeout(() => hideChallenge(), 1600);
-}
-
 function hideChallenge(force = false): void {
-  if (currentChallengeId) dismissedChallenges.add(currentChallengeId);
   currentChallengeId = "";
   challengeAnswered = false;
   if (force) {
@@ -679,8 +836,28 @@ function hideChallenge(force = false): void {
     return;
   }
   window.setTimeout(() => {
-    $("challenge").classList.add("hidden");
+    if (!currentChallengeId) $("challenge").classList.add("hidden");
   }, 900);
+}
+
+/** Mantém o modal do desafio sincronizado com o estado autoritativo do jogador. */
+function syncChallenge(self: NetPlayer | undefined): void {
+  if (!self) return;
+  if (self.challengeBlocked) {
+    if (self.challengeJson) {
+      try {
+        const payload = JSON.parse(self.challengeJson) as ChallengeStartedPayload;
+        if (payload.id !== currentChallengeId) renderChallenge(payload);
+      } catch {
+        /* json inválido */
+      }
+    } else {
+      // Errou: aguardando a próxima pergunta. Mantém o feedback visível.
+      $("challenge").classList.remove("hidden");
+    }
+  } else if (currentChallengeId) {
+    hideChallenge(true);
+  }
 }
 
 function showToast(text: string, duration = 2400): void {
@@ -708,6 +885,7 @@ function showCountdown(text: string, go = false): void {
 function updateHud(state: NetState, self: NetPlayer | undefined): void {
   const now = performance.now();
   $("hud-timer").textContent = formatTime(state.raceTime * 1000);
+  $("hud-track").textContent = state.trackName || currentTrack.info.name;
   $("hud-lap").textContent = self ? `${Math.min(self.lap + 1, state.laps)}/${state.laps}` : `1/${state.laps}`;
   $("hud-place").textContent = self ? ordinal(self.place || 1) : "-";
   $("hud-place-label").textContent = self?.place === 1 ? "lugar 🏆" : "lugar";
@@ -741,25 +919,13 @@ function updateHud(state: NetState, self: NetPlayer | undefined): void {
     lastMinimap = now;
     drawMinimap(state);
   }
-
-  if (state.challengeJson) {
-    try {
-      const payload = JSON.parse(state.challengeJson) as ChallengeStartedPayload;
-      if (!dismissedChallenges.has(payload.id)) {
-        if (!currentChallengeId || payload.id !== currentChallengeId) renderChallenge(payload);
-        $("challenge-timer").textContent = `${Math.max(0, Math.ceil(state.challengeRemaining))}s`;
-      }
-    } catch {
-      /* json inválido */
-    }
-  } else if (currentChallengeId && !challengeAnswered) {
-    $("challenge-timer").textContent = "0s";
-  }
 }
 
 function renderLeaderboard(state: NetState): void {
   const players: Array<[string, NetPlayer]> = [];
-  state.players.forEach((p, id) => players.push([id, p]));
+  state.players.forEach((p, id) => {
+    if (p.inRace) players.push([id, p]);
+  });
   players.sort((a, b) => (a[1].place || 99) - (b[1].place || 99));
   const entries = players
     .slice(0, 8)
@@ -785,11 +951,23 @@ function drawMinimap(state: NetState): void {
   ctx.fillRect(0, 0, width, height);
 
   const pad = 16;
-  const scale = Math.min(width - pad * 2, height - pad * 2) / 340;
-  const project = (x: number, z: number) => [width / 2 + x * scale, height / 2 + z * scale];
+  const samples = currentTrack.samples;
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const sample of samples) {
+    if (sample.x < minX) minX = sample.x;
+    if (sample.x > maxX) maxX = sample.x;
+    if (sample.z < minZ) minZ = sample.z;
+    if (sample.z > maxZ) maxZ = sample.z;
+  }
+  const spanX = Math.max(1, maxX - minX);
+  const spanZ = Math.max(1, maxZ - minZ);
+  const scale = Math.min((width - pad * 2) / spanX, (height - pad * 2) / spanZ);
+  const centerX = (minX + maxX) / 2;
+  const centerZ = (minZ + maxZ) / 2;
+  const project = (x: number, z: number) => [width / 2 + (x - centerX) * scale, height / 2 + (z - centerZ) * scale];
 
   ctx.beginPath();
-  TRACK_SAMPLES.forEach((sample, index) => {
+  samples.forEach((sample, index) => {
     const [x, y] = project(sample.x, sample.z);
     if (index === 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
@@ -811,6 +989,7 @@ function drawMinimap(state: NetState): void {
   ctx.fill();
 
   state.players.forEach((p, id) => {
+    if (!p.inRace) return;
     const [x, y] = project(p.x, p.z);
     ctx.beginPath();
     ctx.arc(x, y, id === myId ? 5.2 : 3.6, 0, Math.PI * 2);
@@ -828,7 +1007,7 @@ function drawMinimap(state: NetState): void {
 
 function loop(now: number): void {
   requestAnimationFrame(loop);
-  if (!room || !world || !renderer) return;
+  if (!room || !renderer) return;
 
   const dt = Math.min(0.06, (now - lastFrame) / 1000);
   lastFrame = now;
@@ -837,25 +1016,72 @@ function loop(now: number): void {
   const state = room.state as NetState;
   if (!state || !state.players) return;
 
+  if (state.trackId && state.trackId !== currentTrack.info.id) {
+    ensureTrackWorld(state.trackId);
+    local.active = false;
+    applyWorldSync();
+    showToast(`🏁 Pista: ${state.trackName}`, 2600);
+  }
+  if (!world) return;
+
   const players: Array<[string, NetPlayer]> = [];
   state.players.forEach((p, id) => players.push([id, p]));
-  removeMissingVisuals(players);
-
-  synchronizePhase(state);
-
   const self = state.players.get(myId);
 
-  if (state.phase === "racing" || state.phase === "paused") {
-    const racing = state.phase === "racing";
-    updateLocalKart(self, players, dt, racing);
+  const previousPhase = lastPhase;
+  if (state.phase !== lastPhase) {
+    lastPhase = state.phase;
+    if (state.phase === "countdown") {
+      local.active = false;
+      resetLocal(self);
+      hideChallenge(true);
+    } else if (state.phase === "racing" && previousPhase === "countdown") {
+      resetLocal(self);
+      local.active = !!self?.inRace;
+    } else if (state.phase === "waiting") {
+      raceEndData = null;
+      resultsShown = false;
+      local.active = false;
+      hideChallenge(true);
+      lastCountdown = -1;
+    }
   }
 
+  const inHall = !!self && !self.inRace && state.phase !== "waiting";
+  const showLobby = state.phase === "waiting" || inHall;
+  const showResults = !!self?.inRace && resultsShown && !!raceEndData;
+  const showHud = !showLobby && !showResults && state.phase !== "waiting";
+
+  lobbyEl.classList.toggle("hidden", !showLobby);
+  hudEl.classList.toggle("hidden", !showHud);
+  resultsEl.classList.toggle("hidden", !showResults);
+  $("paused").classList.toggle("hidden", !(showHud && state.phase === "paused"));
+  cameraMode = showHud ? "chase" : "orbit";
+
+  if (showLobby) {
+    renderLobby(state);
+    hideChallenge(true);
+  }
+
+  if (self?.inRace && (state.phase === "racing" || state.phase === "paused")) {
+    updateLocalKart(self, players, dt, state.phase === "racing");
+  } else {
+    local.active = false;
+  }
+
+  // Só exibe karts que estão na corrida (ou todos no lobby de espera).
   for (const [id, p] of players) {
+    const showKart = state.phase === "waiting" || p.inRace;
+    if (!showKart) {
+      const visual = visuals.get(id);
+      if (visual) {
+        disposeVisual(visual);
+        visuals.delete(id);
+      }
+      continue;
+    }
     const visual = getVisual(id, p);
-    visual.x = p.x;
-    visual.z = p.z;
-    visual.heading = p.heading;
-    visual.speed = p.speed;
+    visual.tag.visible = id !== myId;
     let px = p.x;
     let pz = p.z;
     let ph = p.heading;
@@ -878,23 +1104,28 @@ function loop(now: number): void {
     visual.model.group.position.set(px, 0, pz);
     visual.model.group.rotation.y = ph;
     const steer = id === myId && local.active ? steerWorld() : 0;
-    visual.model.update(dt, p.speed, steer, p.boost > 0 || p.speed > KART.maxSpeed * 0.98);
+    const displaySpeed = id === myId && local.active ? local.speed : p.speed;
+    visual.model.update(dt, displaySpeed, steer, p.boost > 0 || displaySpeed > KART.maxSpeed * 0.98);
+  }
+
+  const liveIds = new Set(players.filter(([, p]) => state.phase === "waiting" || p.inRace).map(([id]) => id));
+  for (const [id, visual] of visuals) {
+    if (!liveIds.has(id)) {
+      disposeVisual(visual);
+      visuals.delete(id);
+    }
   }
 
   world.update(dt, elapsed);
 
-  if (state.phase === "waiting" || state.phase === "countdown") {
-    renderLobby(state);
-    cameraMode = "orbit";
-  } else {
-    cameraMode = "chase";
+  if (showHud) {
+    updateHud(state, self);
+    syncChallenge(self);
   }
 
-  updateCamera(dt, state, self);
-  updateHud(state, self);
+  updateCamera(dt, state, showHud ? self : undefined);
 
-  // Contagem regressiva baseada no estado autoritativo.
-  if (state.phase === "countdown") {
+  if (state.phase === "countdown" && self?.inRace) {
     const value = state.countdown;
     if (value !== lastCountdown && value > 0) {
       lastCountdown = value;
@@ -904,127 +1135,88 @@ function loop(now: number): void {
   }
   if (state.phase === "racing") lastCountdown = -1;
 
-  // Desafio: se o servidor encerrou, esconde.
-  if (!state.challengeJson && currentChallengeId && !challengeAnswered) {
-    hideChallenge();
-  }
-
   renderer.render(world.scene);
-  void self;
 }
 
-function synchronizePhase(state: NetState): void {
-  const phase = state.phase;
-  if (phase === lastPhase) return;
-  const previous = lastPhase;
-  lastPhase = phase;
-
-  if (phase === "waiting") {
-    cameraMode = "orbit";
-    lobbyEl.classList.remove("hidden");
-    hudEl.classList.add("hidden");
-    resultsEl.classList.add("hidden");
-    resultsShown = false;
-    raceEndData = null;
-    $("paused").classList.add("hidden");
-    hideChallenge(true);
-    local.active = false;
-    lastCountdown = -1;
-  } else if (phase === "countdown") {
-    lobbyEl.classList.add("hidden");
-    hudEl.classList.remove("hidden");
-    resultsEl.classList.add("hidden");
-    local.active = false;
-    const self = state.players.get(myId);
-    if (self) {
-      local.x = self.x;
-      local.z = self.z;
-      local.heading = self.heading;
-      local.speed = 0;
-    }
-  } else if (phase === "racing") {
-    lobbyEl.classList.add("hidden");
-    hudEl.classList.remove("hidden");
-    resultsEl.classList.add("hidden");
-    $("paused").classList.add("hidden");
-    hideChallenge(true);
-    if (previous === "countdown" || !local.active) {
-      const self = state.players.get(myId);
-      if (self) {
-        local.x = self.x;
-        local.z = self.z;
-        local.heading = self.heading;
-        local.speed = 0;
-      }
-      local.active = true;
-    }
-  } else if (phase === "paused") {
-    $("paused").classList.remove("hidden");
-  } else if (phase === "finished") {
-    if (raceEndData && !resultsShown) showResults(raceEndData);
-    else if (resultsShown) hudEl.classList.add("hidden");
-    else hudEl.classList.remove("hidden");
-  }
+function resetLocal(self: NetPlayer | undefined): void {
+  if (!self) return;
+  local.x = self.x;
+  local.z = self.z;
+  local.heading = self.heading;
+  local.moveHeading = self.moveHeading || self.heading;
+  local.speed = self.speed || 0;
+  local.drift = self.drift || 0;
 }
 
 function updateLocalKart(self: NetPlayer | undefined, players: Array<[string, NetPlayer]>, dt: number, racing: boolean): void {
   if (!self) return;
   if (!local.active) {
-    local.x = self.x;
-    local.z = self.z;
-    local.heading = self.heading;
-    local.speed = self.speed;
+    resetLocal(self);
     local.active = true;
   }
 
-  if (racing && !self.finished) {
-    const steer = steerWorld();
-    let maxSpeed = KART.maxSpeed * (self.boost > 0 ? KART.boostMultiplier : 1);
-    const pos = trackProgress(local.x, local.z);
-    const offRoad = Math.abs(pos.lateral) > 9 + 1;
-    if (offRoad) {
-      maxSpeed = Math.min(maxSpeed, KART.offRoadMaxSpeed);
-      if (Math.abs(steer) < 0.05 && local.speed > 1) {
-        const targetHeading = TRACK_SAMPLES[pos.index].heading;
-        let diff = targetHeading - local.heading;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        local.heading += clamp(diff, -1, 1) * dt * 1.15;
-      }
-    }
-
-    if (keys.forward) local.speed = Math.min(maxSpeed, local.speed + KART.acceleration * dt);
-    else if (keys.brake) local.speed = Math.max(KART.reverseSpeed, local.speed - KART.brakePower * dt);
-    else {
-      const sign = Math.sign(local.speed);
-      if (Math.abs(local.speed) < KART.coastDrag * dt) local.speed = 0;
-      else local.speed -= sign * KART.coastDrag * dt;
-    }
-    local.speed = clamp(local.speed, KART.reverseSpeed, maxSpeed);
-
-    const speedRatio = clamp(Math.abs(local.speed) / 14, 0.25, 1);
-    const direction = local.speed < 0 ? -1 : 1;
-    local.heading += steer * KART.steerRate * KART.steerSpeedFactor * speedRatio * direction * dt;
-    local.x += Math.sin(local.heading) * local.speed * dt;
-    local.z += Math.cos(local.heading) * local.speed * dt;
-
-    // Reconciliação suave com o servidor (autoridade final).
-    const distance = Math.hypot(self.x - local.x, self.z - local.z);
-    if (distance > 12) {
-      local.x = self.x;
-      local.z = self.z;
-      local.heading = self.heading;
-      local.speed = self.speed;
-    } else {
-      const blend = 1 - Math.exp(-dt * 4.5);
-      local.x += (self.x - local.x) * blend;
-      local.z += (self.z - local.z) * blend;
-      local.heading = lerpAngle(local.heading, self.heading, blend);
-      local.speed += (self.speed - local.speed) * blend * 0.7;
-    }
-  } else {
-    local.active = false;
+  const blocked = self.challengeBlocked;
+  if (!racing || self.finished || blocked) {
+    local.speed = 0;
+    local.drift = 0;
+    reconcileLocal(self, dt, 10);
+    return;
   }
+
+  const accessories = new Set(self.accessories.split(",").filter(Boolean));
+  const speedAccessory = accessories.has("engine") ? 1.05 : 1;
+  const steeringAccessory = accessories.has("tires") ? 1.18 : 1;
+  const offRoadMaxSpeed = accessories.has("suspension") ? 18 : KART.offRoadMaxSpeed;
+
+  const steer = steerWorld();
+  let maxSpeed =
+    KART.maxSpeed *
+    speedAccessory *
+    (self.boost > 0 ? KART.boostMultiplier : 1);
+  const pos = currentTrack.progress(local.x, local.z);
+  const offRoad = Math.abs(pos.lateral) > currentTrack.info.width / 2 + 1;
+  if (offRoad) {
+    maxSpeed = Math.min(maxSpeed, offRoadMaxSpeed);
+    if (Math.abs(steer) < 0.05 && local.speed > 1) {
+      const targetHeading = currentTrack.samples[pos.index].heading;
+      let diff = targetHeading - local.heading;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      local.heading += clamp(diff, -1, 1) * dt * 1.15;
+    }
+  }
+
+  if (keys.forward) local.speed = Math.min(maxSpeed, local.speed + KART.acceleration * dt);
+  else if (keys.brake) local.speed = Math.max(KART.reverseSpeed, local.speed - KART.brakePower * dt);
+  else {
+    const sign = Math.sign(local.speed);
+    if (Math.abs(local.speed) < KART.coastDrag * dt) local.speed = 0;
+    else local.speed -= sign * KART.coastDrag * dt;
+  }
+  local.speed = clamp(local.speed, KART.reverseSpeed, maxSpeed);
+
+  const speedRatio = clamp(Math.abs(local.speed) / 14, 0.25, 1);
+  const direction = local.speed < 0 ? -1 : 1;
+  local.heading +=
+    steer * KART.steerRate * KART.steerSpeedFactor * steeringAccessory * speedRatio * direction * dt;
+
+  const driftGrip =
+    KART.driftGripLowSpeed - (KART.driftGripLowSpeed - KART.driftGripHighSpeed) * speedRatio;
+  let driftDiff = local.heading - local.moveHeading;
+  while (driftDiff > Math.PI) driftDiff -= Math.PI * 2;
+  while (driftDiff < -Math.PI) driftDiff += Math.PI * 2;
+  driftDiff = clamp(driftDiff, -KART.driftMaxAngle, KART.driftMaxAngle);
+  const gripBlend = 1 - Math.exp(-driftGrip * dt);
+  local.moveHeading += driftDiff * gripBlend;
+  local.drift = driftDiff;
+  if (Math.abs(driftDiff) > 0.08) {
+    local.speed *= Math.max(0.55, 1 - KART.driftScrub * Math.abs(driftDiff) * dt);
+  }
+
+  local.x += Math.sin(local.moveHeading) * local.speed * dt;
+  local.z += Math.cos(local.moveHeading) * local.speed * dt;
+
+  reconcileLocal(self, dt, 6.5);
 
   // Envia comandos em ~30 Hz.
   const now = performance.now();
@@ -1041,7 +1233,25 @@ function updateLocalKart(self: NetPlayer | undefined, players: Array<[string, Ne
   void players;
 }
 
-function updateCamera(dt: number, state: NetState, self: NetPlayer | undefined): void {
+function reconcileLocal(self: NetPlayer, dt: number, rate: number): void {
+  const distance = Math.hypot(self.x - local.x, self.z - local.z);
+  if (distance > 12) {
+    local.x = self.x;
+    local.z = self.z;
+    local.heading = self.heading;
+    local.moveHeading = self.moveHeading || self.heading;
+    local.speed = self.speed;
+    return;
+  }
+  const blend = 1 - Math.exp(-dt * rate);
+  local.x += (self.x - local.x) * blend;
+  local.z += (self.z - local.z) * blend;
+  local.heading = lerpAngle(local.heading, self.heading, blend);
+  local.moveHeading = lerpAngle(local.moveHeading, self.moveHeading || self.heading, blend);
+  local.speed += (self.speed - local.speed) * blend * 0.7;
+}
+
+function updateCamera(dt: number, state: NetState, chaseSelf: NetPlayer | undefined): void {
   if (!renderer) return;
   const camera = renderer.camera;
 
@@ -1065,17 +1275,17 @@ function updateCamera(dt: number, state: NetState, self: NetPlayer | undefined):
     return;
   }
 
-  const targetPos = self
+  const targetPos = chaseSelf
     ? new THREE.Vector3(local.x, 0, local.z)
     : new THREE.Vector3(startPoint.x, 0, startPoint.z);
-  const heading = self ? local.heading : startPoint.heading;
+  const heading = chaseSelf ? local.heading : startPoint.heading;
   const forward = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading));
-  const speed = self?.speed ?? 0;
-  const behind = 8.3 + Math.min(3.2, Math.max(0, speed) * 0.07);
+  const speed = chaseSelf?.speed ?? 0;
+  const behind = 9.2 + Math.min(2.8, Math.max(0, speed) * 0.06);
   const desired = targetPos
     .clone()
     .addScaledVector(forward, -behind)
-    .add(new THREE.Vector3(0, 3.9 + Math.min(0.8, speed * 0.015), 0));
+    .add(new THREE.Vector3(0, 4.3 + Math.min(0.7, speed * 0.014), 0));
 
   if (performance.now() < shakeUntil) {
     desired.x += (Math.random() - 0.5) * 0.7;
@@ -1083,21 +1293,20 @@ function updateCamera(dt: number, state: NetState, self: NetPlayer | undefined):
     desired.z += (Math.random() - 0.5) * 0.7;
   }
 
-  camera.position.lerp(desired, 1 - Math.exp(-dt * 7.5));
+  camera.position.lerp(desired, 1 - Math.exp(-dt * 8.5));
   const lookAt = targetPos
     .clone()
     .addScaledVector(forward, 6.5)
     .add(new THREE.Vector3(0, 1.35, 0));
   camera.lookAt(lookAt);
 
-  const targetFov = 64 + Math.min(12, Math.max(0, speed) * 0.28) + (self?.boost ? 3 : 0);
+  const targetFov = 64 + Math.min(12, Math.max(0, speed) * 0.28) + (chaseSelf?.boost ? 3 : 0);
   camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 4);
   camera.updateProjectionMatrix();
 
-  if (state.phase === "racing" && self) {
-    // Pequena inclinação lateral nas curvas para dar sensação de velocidade.
+  if (state.phase === "racing" && chaseSelf) {
     const steer = steerScreen();
-    camera.rotation.z += (-steer * 0.012 - camera.rotation.z) * Math.min(1, dt * 5);
+    camera.rotation.z += (-steer * 0.008 - camera.rotation.z) * Math.min(1, dt * 5);
   }
 }
 
@@ -1115,7 +1324,10 @@ function showResults(payload: RaceEndPayload): void {
     tempo: "O tempo da corrida terminou!",
     professor: "O professor encerrou a corrida.",
   };
-  $("results-subtitle").textContent = reasonText[payload.reason] || "Confira a classificação final!";
+  const trackName = payload.trackName || currentTrack.info.name;
+  const roundInfo = payload.mode === "championship" ? ` • Rodada ${payload.trackIndex ?? 1}/${payload.trackCount ?? 1}` : "";
+  $("results-subtitle").textContent = `${reasonText[payload.reason] || "Confira a classificação final!"} • ${trackName}${roundInfo}`;
+  updateWalletDisplay();
 
   const podium = $("podium");
   const order = [sorted[1], sorted[0], sorted[2]].filter(Boolean);
@@ -1149,6 +1361,39 @@ function showResults(payload: RaceEndPayload): void {
       </tr>`;
     })
     .join("");
+
+  const championshipEl = $("championship-results");
+  const championship = payload.championship;
+  if (championship?.enabled) {
+    championshipEl.classList.remove("hidden");
+    $("championship-results-title").textContent = championship.isFinal
+      ? "🏆 Classificação final do campeonato"
+      : "🏆 Campeonato após esta rodada";
+    $("championship-results-subtitle").textContent = championship.isFinal
+      ? "Todas as pistas foram concluídas!"
+      : `Rodada ${championship.round}/${championship.totalRounds} • Próxima pista: ${championship.nextTrackName ?? "—"}`;
+    $("championship-results-list").innerHTML = championship.standings
+      .map(
+        (standing) => `<div class="championship-row${standing.playerId === myId ? " is-self" : ""}">
+          <b>${standing.position}º</b>
+          <span class="cname">${characterById(standing.character).emoji} ${escapeHtml(standing.nickname)}</span>
+          <span>${standing.races} ${standing.races === 1 ? "corrida" : "corridas"}</span>
+          <span class="cpoints">${standing.points} pts</span>
+        </div>`,
+      )
+      .join("");
+  } else {
+    championshipEl.classList.add("hidden");
+  }
+
+  const waitEl = $("results-wait");
+  if (championship?.enabled) {
+    waitEl.textContent = championship.isFinal
+      ? "Campeonato encerrado! Aguardando o professor reiniciar a sala."
+      : "Aguardando o professor preparar a próxima pista…";
+  } else {
+    waitEl.textContent = "Aguardando o professor iniciar outra corrida…";
+  }
 
   spawnConfetti();
 }
@@ -1216,6 +1461,17 @@ function bindUi(): void {
     room = null;
     store(KEYS.nickname, nickname);
     location.reload();
+  });
+
+  $("garage-btn").addEventListener("click", () => openGarage());
+  $("garage-close").addEventListener("click", () => closeGarage());
+  $("garage-modal").addEventListener("click", (event) => {
+    if (event.target === $("garage-modal")) closeGarage();
+  });
+  $("garage-items").addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-buy]");
+    if (!button) return;
+    purchaseAccessory(button.dataset.buy as AccessoryId);
   });
 
   $("ready-btn").addEventListener("click", () => {

@@ -19,6 +19,7 @@
     "test:integration": "node scripts/integration-test.mjs",
     "test:race": "node scripts/autopilot-test.mjs",
     "test:reconnect": "node scripts/reconnect-test.mjs",
+    "test:championship": "node scripts/championship-test.mjs",
     "test:load": "node scripts/load-test.mjs",
     "docker:build": "docker build -t turbo-kids:latest .",
     "docker:up": "docker compose up -d --build",
@@ -35,3 +36,4 @@
     "@colyseus/schema": "3.0.65"
   }
 }
+

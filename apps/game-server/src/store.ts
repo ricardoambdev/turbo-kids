@@ -101,17 +101,24 @@ export function deleteQuestion(id: string): boolean {
   return true;
 }
 
-export function pickRandomQuestion(difficulty: string): ChallengeQuestion | null {
+export function pickRandomQuestion(difficulty: string, excludeId?: string): ChallengeQuestion | null {
   const order: Record<string, number> = { facil: 0, medio: 1, dificil: 2 };
   const maxDifficulty = order[difficulty] ?? 0;
-  const pool = questions.filter(
-    (q) => q.active && (order[q.difficulty] ?? 0) <= maxDifficulty && q.alternatives.every((a) => a.trim().length > 0),
+  const usable = questions.filter(
+    (q) => q.active && q.alternatives.every((a) => a.trim().length > 0),
+  );
+  let pool = usable.filter(
+    (q) =>
+      (order[q.difficulty] ?? 0) <= maxDifficulty &&
+      q.id !== excludeId,
   );
   if (pool.length === 0) {
-    const fallback = questions.filter((q) => q.active && q.alternatives.every((a) => a.trim().length > 0));
-    if (fallback.length === 0) return null;
-    return fallback[Math.floor(Math.random() * fallback.length)];
+    pool = usable.filter((q) => q.id !== excludeId);
   }
+  if (pool.length === 0) {
+    pool = usable;
+  }
+  if (pool.length === 0) return null;
   return pool[Math.floor(Math.random() * pool.length)];
 }
 

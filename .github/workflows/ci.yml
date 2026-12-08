@@ -40,4 +40,5 @@ jobs:
           curl -sf http://localhost:2567/api/health
           node scripts/integration-test.mjs
           node scripts/reconnect-test.mjs
+          node scripts/championship-test.mjs
           node scripts/autopilot-test.mjs

@@ -285,12 +285,16 @@ Metas e recomendações:
 - [ ] `curl /api/health` responde `ok: true` no servidor.
 - [ ] Outro computador abre o jogo pelo IP.
 - [ ] Login do professor funciona com a senha alterada.
-- [ ] Criar sala, entrar com 2 alunos e iniciar corrida.
-- [ ] Telão conecta com o código e mostra o ranking.
-- [ ] Movimento, voltas, itens e desafios funcionam.
+- [ ] Criar sala, entrar com 2 alunos, marcar PRONTO e iniciar corrida.
+- [ ] Verificar que quem não marcou PRONTO fica no hall.
+- [ ] Testar uma pista com curvas fechadas e a derrapagem.
+- [ ] Coletar moedas, abrir a Garagem e comprar um acessório.
+- [ ] Responder um desafio errado e confirmar que outra pergunta aparece.
+- [ ] Criar um campeonato com pelo menos 2 pistas e avançar com **Próxima pista**.
+- [ ] Telão conecta com o código, mostra a pista e o ranking.
 - [ ] Pausa/retomada/encerramento funcionam.
-- [ ] Resultado aparece e é salvo no histórico.
-- [ ] Reiniciar sala permite uma segunda corrida.
+- [ ] Resultado e classificação do campeonato aparecem e são salvos no histórico.
+- [ ] Reiniciar sala permite uma segunda corrida/campeonato.
 - [ ] Teste com 30 conexões (opcional, recomendado).
 - [ ] Funcionamento após desligar a internet.
 - [ ] Backup dos dados configurado.

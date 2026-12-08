@@ -1,15 +1,9 @@
 import * as THREE from "three";
 import {
-  BOOST_PADS,
-  COINS,
-  ITEM_BOXES,
   QUALITY_SETTINGS,
-  TRACK_LENGTH,
-  TRACK_SAMPLES,
-  TRACK_SAMPLES_COUNT,
-  gridStartPositions,
-  trackPoint,
   type GraphicsQuality,
+  type TrackData,
+  type TrackTheme,
 } from "@turbo-kids/shared";
 
 function mulberry32(seed: number): () => number {
@@ -39,14 +33,19 @@ function makeCanvasTexture(
   return texture;
 }
 
-function roadTexture(): THREE.CanvasTexture {
+function roadTexture(roadColor: number): THREE.CanvasTexture {
+  const base = new THREE.Color(roadColor).getStyle();
   const texture = makeCanvasTexture(128, 256, (ctx) => {
-    ctx.fillStyle = "#4c5161";
+    ctx.fillStyle = base;
     ctx.fillRect(0, 0, 128, 256);
     for (let i = 0; i < 900; i++) {
-      const shade = 60 + Math.floor(Math.random() * 40);
-      ctx.fillStyle = `rgba(${shade},${shade + 4},${shade + 14},0.25)`;
+      const alpha = 0.12 + Math.random() * 0.14;
+      ctx.fillStyle = `rgba(255,255,255,${alpha.toFixed(2)})`;
       ctx.fillRect(Math.random() * 128, Math.random() * 256, 2, 2);
+    }
+    for (let i = 0; i < 450; i++) {
+      ctx.fillStyle = `rgba(0,0,0,${(0.08 + Math.random() * 0.12).toFixed(2)})`;
+      ctx.fillRect(Math.random() * 128, Math.random() * 256, 3, 3);
     }
     ctx.fillStyle = "rgba(255,255,255,0.85)";
     ctx.fillRect(5, 0, 4, 256);
@@ -97,6 +96,8 @@ function boostTexture(): THREE.CanvasTexture {
 export class TrackWorld {
   scene = new THREE.Scene();
   sun: THREE.DirectionalLight;
+  readonly track: TrackData;
+  readonly theme: TrackTheme;
   coinMeshes = new Map<number, THREE.Object3D>();
   boxMeshes = new Map<number, THREE.Object3D>();
   padMeshes = new Map<number, THREE.Mesh>();
@@ -105,9 +106,11 @@ export class TrackWorld {
   private elapsed = 0;
   private quality: GraphicsQuality;
 
-  constructor(quality: GraphicsQuality = "media") {
+  constructor(track: TrackData, quality: GraphicsQuality = "media") {
+    this.track = track;
+    this.theme = track.info.theme;
     this.quality = quality;
-    this.scene.fog = new THREE.Fog(0xcdeaff, 190, 430);
+    this.scene.fog = new THREE.Fog(this.theme.fog, 190, 480);
 
     const sky = new THREE.Mesh(
       new THREE.SphereGeometry(460, 32, 16),
@@ -115,8 +118,8 @@ export class TrackWorld {
         side: THREE.BackSide,
         depthWrite: false,
         uniforms: {
-          topColor: { value: new THREE.Color(0x2f80ed) },
-          bottomColor: { value: new THREE.Color(0xd6f0ff) },
+          topColor: { value: new THREE.Color(this.theme.skyTop) },
+          bottomColor: { value: new THREE.Color(this.theme.skyBottom) },
           offset: { value: 30 },
           exponent: { value: 0.7 },
         },
@@ -143,19 +146,21 @@ export class TrackWorld {
     );
     this.scene.add(sky);
 
-    const hemi = new THREE.HemisphereLight(0xd9f2ff, 0x5f9e54, 1.15);
+    if (this.theme.stars) this.buildStars();
+
+    const hemi = new THREE.HemisphereLight(0xd9f2ff, this.theme.groundDark, 1.15);
     this.scene.add(hemi);
 
     this.sun = new THREE.DirectionalLight(0xfff3d6, 2.1);
     this.sun.position.set(90, 140, 70);
     this.sun.castShadow = quality === "alta";
     this.sun.shadow.mapSize.set(2048, 2048);
-    this.sun.shadow.camera.left = -170;
-    this.sun.shadow.camera.right = 170;
-    this.sun.shadow.camera.top = 170;
-    this.sun.shadow.camera.bottom = -170;
+    this.sun.shadow.camera.left = -220;
+    this.sun.shadow.camera.right = 220;
+    this.sun.shadow.camera.top = 220;
+    this.sun.shadow.camera.bottom = -220;
     this.sun.shadow.camera.near = 10;
-    this.sun.shadow.camera.far = 420;
+    this.sun.shadow.camera.far = 500;
     this.sun.shadow.bias = -0.0005;
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
@@ -169,6 +174,32 @@ export class TrackWorld {
     this.buildBoostPads();
   }
 
+  private buildStars(): void {
+    const geometry = new THREE.BufferGeometry();
+    const positions: number[] = [];
+    const colors: number[] = [];
+    for (let i = 0; i < 900; i++) {
+      const radius = 380 + Math.random() * 60;
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      positions.push(
+        Math.sin(phi) * Math.cos(theta) * radius,
+        Math.abs(Math.cos(phi)) * radius * 0.8 + 20,
+        Math.sin(phi) * Math.sin(theta) * radius,
+      );
+      const color = new THREE.Color().setHSL(0.55 + Math.random() * 0.25, 0.4, 0.75 + Math.random() * 0.25);
+      colors.push(color.r, color.g, color.b);
+    }
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    const stars = new THREE.Points(
+      geometry,
+      new THREE.PointsMaterial({ size: 1.7, vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false }),
+    );
+    stars.name = "stars";
+    this.scene.add(stars);
+  }
+
   setQuality(quality: GraphicsQuality): void {
     this.quality = quality;
     this.sun.castShadow = quality === "alta";
@@ -176,8 +207,8 @@ export class TrackWorld {
 
   private buildGround(): void {
     const ground = new THREE.Mesh(
-      new THREE.CircleGeometry(360, 72),
-      new THREE.MeshStandardMaterial({ color: 0x76c96a, roughness: 1 }),
+      new THREE.CircleGeometry(420, 72),
+      new THREE.MeshStandardMaterial({ color: this.theme.ground, roughness: 1 }),
     );
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.55;
@@ -185,19 +216,20 @@ export class TrackWorld {
     this.scene.add(ground);
 
     const outer = new THREE.Mesh(
-      new THREE.RingGeometry(180, 340, 72),
-      new THREE.MeshStandardMaterial({ color: 0x63b95c, roughness: 1 }),
+      new THREE.RingGeometry(200, 400, 72),
+      new THREE.MeshStandardMaterial({ color: this.theme.groundDark, roughness: 1 }),
     );
     outer.rotation.x = -Math.PI / 2;
     outer.position.y = -0.5;
     this.scene.add(outer);
 
-    // Manchas de gramado para dar variação visual.
+    // Manchas no terreno para dar variação visual.
     const rng = mulberry32(42);
-    const patchMat = new THREE.MeshStandardMaterial({ color: 0x8ed97f, roughness: 1 });
+    const patchColor = new THREE.Color(this.theme.ground).offsetHSL(0, 0, 0.06);
+    const patchMat = new THREE.MeshStandardMaterial({ color: patchColor, roughness: 1 });
     for (let i = 0; i < 40; i++) {
       const angle = rng() * Math.PI * 2;
-      const radius = 175 + rng() * 140;
+      const radius = 220 + rng() * 150;
       const patch = new THREE.Mesh(new THREE.CircleGeometry(5 + rng() * 14, 12), patchMat);
       patch.rotation.x = -Math.PI / 2;
       patch.position.set(Math.cos(angle) * radius, -0.48, Math.sin(angle) * radius);
@@ -206,17 +238,18 @@ export class TrackWorld {
   }
 
   private buildTrack(): void {
-    const road = roadTexture();
+    const road = roadTexture(this.theme.road);
     road.repeat.set(1, 1);
 
     const positions: number[] = [];
     const uvs: number[] = [];
     const indices: number[] = [];
-    const count = TRACK_SAMPLES_COUNT;
+    const samples = this.track.samples;
+    const count = samples.length;
 
     for (let i = 0; i <= count; i++) {
-      const sample = TRACK_SAMPLES[i % count];
-      const v = (i === count ? TRACK_LENGTH : sample.s) / 10;
+      const sample = samples[i % count];
+      const v = (i === count ? this.track.length : sample.s) / 10;
       const half = sample.width / 2;
       positions.push(
         sample.x + sample.normalX * half, 0.02, sample.z + sample.normalZ * half,
@@ -245,11 +278,11 @@ export class TrackWorld {
     for (const side of [1, -1]) {
       const verts: number[] = [];
       const colors: number[] = [];
-      const red = new THREE.Color(0xe84141);
-      const white = new THREE.Color(0xf8f4e8);
+      const red = new THREE.Color(this.theme.curbA);
+      const white = new THREE.Color(this.theme.curbB);
       for (let i = 0; i < count; i++) {
-        const a = TRACK_SAMPLES[i];
-        const b = TRACK_SAMPLES[(i + 1) % count];
+        const a = samples[i];
+        const b = samples[(i + 1) % count];
         const inner = a.width / 2;
         const outer = inner + 1.15;
         const ax1 = a.x + a.normalX * inner * side, az1 = a.z + a.normalZ * inner * side;
@@ -278,11 +311,11 @@ export class TrackWorld {
     const posts = new THREE.InstancedMesh(postGeo, postMat, Math.ceil(count / 9) * 2);
     posts.castShadow = false;
     const matrix = new THREE.Matrix4();
-    const colorA = new THREE.Color(0xff5252);
-    const colorB = new THREE.Color(0xffffff);
+    const colorA = new THREE.Color(this.theme.curbA);
+    const colorB = new THREE.Color(this.theme.curbB);
     let idx = 0;
     for (let i = 0; i < count; i += 9) {
-      const sample = TRACK_SAMPLES[i];
+      const sample = samples[i];
       for (const side of [1, -1]) {
         const offset = sample.width / 2 + 2.2;
         matrix.makeTranslation(
@@ -302,10 +335,10 @@ export class TrackWorld {
   }
 
   private buildStartArea(): void {
-    const start = TRACK_SAMPLES[0];
+    const start = this.track.samples[0];
 
     const line = new THREE.Mesh(
-      new THREE.PlaneGeometry(TRACK_SAMPLES[0].width, 4.5),
+      new THREE.PlaneGeometry(start.width, 4.5),
       new THREE.MeshStandardMaterial({ map: checkerTexture(3, 12), roughness: 0.7 }),
     );
     line.rotation.order = "YXZ";
@@ -314,10 +347,10 @@ export class TrackWorld {
     line.position.set(start.x, 0.07, start.z);
     this.scene.add(line);
 
-    // Grid de largada (marcas no chão).
-    const slotMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.65 });
-    for (const slot of gridStartPositions(12)) {
-      const marker = new THREE.Mesh(new THREE.PlaneGeometry(3, 4.5), slotMaterial);
+    // Grid de largada (marcas discretas no chão).
+    const slotMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.24 });
+    for (const slot of this.track.gridSlots(12)) {
+      const marker = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 2.8), slotMaterial);
       marker.rotation.order = "YXZ";
       marker.rotation.y = slot.heading;
       marker.rotation.x = -Math.PI / 2;
@@ -325,29 +358,30 @@ export class TrackWorld {
       this.scene.add(marker);
     }
 
-    // Portal de largada.
+    // Portal de largada, um pouco à frente da linha para não cobrir a câmera.
     const gate = new THREE.Group();
-    gate.position.set(start.x, 0, start.z);
+    const gateForward = 16;
+    gate.position.set(start.x + start.tangentX * gateForward, 0, start.z + start.tangentZ * gateForward);
     gate.rotation.y = start.heading;
 
     const pillarMat = new THREE.MeshStandardMaterial({ color: 0xf4f6fb, roughness: 0.5 });
-    const accentMat = new THREE.MeshStandardMaterial({ color: 0xff4d6d, roughness: 0.5 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: this.theme.accent, roughness: 0.5 });
     for (const side of [-1, 1]) {
-      const x = side * (start.width / 2 + 3.2);
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.5, 8, 1.5), pillarMat);
-      pillar.position.set(x, 4, 0);
+      const x = side * (start.width / 2 + 2.6);
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.3, 11.5, 1.3), pillarMat);
+      pillar.position.set(x, 5.75, 0);
       pillar.castShadow = true;
       gate.add(pillar);
-      const ring = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.8, 1.9), accentMat);
+      const ring = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.7, 1.7), accentMat);
       ring.position.set(x, 2, 0);
       gate.add(ring);
     }
 
     const bannerTexture = makeCanvasTexture(1024, 192, (ctx) => {
       const gradient = ctx.createLinearGradient(0, 0, 1024, 0);
-      gradient.addColorStop(0, "#ff4d6d");
-      gradient.addColorStop(0.5, "#ff9f1c");
-      gradient.addColorStop(1, "#2ec4b6");
+      gradient.addColorStop(0, new THREE.Color(this.theme.curbA).getStyle());
+      gradient.addColorStop(0.5, new THREE.Color(this.theme.accent).getStyle());
+      gradient.addColorStop(1, new THREE.Color(this.theme.curbB).getStyle());
       ctx.fillStyle = gradient;
       ctx.fillRect(0, 0, 1024, 192);
       ctx.fillStyle = "rgba(0,0,0,0.18)";
@@ -362,7 +396,7 @@ export class TrackWorld {
       ctx.fillText("TURBO KIDS", 512, 92);
     });
     const banner = new THREE.Mesh(
-      new THREE.BoxGeometry(start.width + 9, 2.6, 0.5),
+      new THREE.BoxGeometry(start.width + 5.2, 2.3, 0.5),
       [
         new THREE.MeshStandardMaterial({ color: 0xffffff }),
         new THREE.MeshStandardMaterial({ color: 0xffffff }),
@@ -372,26 +406,27 @@ export class TrackWorld {
         new THREE.MeshStandardMaterial({ map: bannerTexture, roughness: 0.6 }),
       ],
     );
-    banner.position.set(0, 8, 0);
+    banner.position.set(0, 11.2, 0);
     banner.castShadow = true;
     gate.add(banner);
     this.scene.add(gate);
 
-    // Arquibancadas perto da largada.
-    this.buildGrandstand(18, 1, 0x2f6fed);
-    this.buildGrandstand(62, -1, 0xe85d75);
-    this.buildGrandstand(694, 1, 0x25a18e);
+    // Arquibancadas distantes, para não cobrir a visão da pista.
+    // Arquibancadas foram substituídas por cenário aberto para não cobrir a pista.
+    // (mantido o método para uso futuro em pistas com área externa dedicada)
   }
 
   private buildGrandstand(sampleIndex: number, side: number, color: number): void {
-    const sample = TRACK_SAMPLES[(sampleIndex + TRACK_SAMPLES_COUNT) % TRACK_SAMPLES_COUNT];
+    const samples = this.track.samples;
+    const sample = samples[sampleIndex % samples.length];
     const group = new THREE.Group();
     group.position.set(
-      sample.x + sample.normalX * side * (sample.width / 2 + 16),
+      sample.x + sample.normalX * side * (sample.width / 2 + 78),
       0,
-      sample.z + sample.normalZ * side * (sample.width / 2 + 16),
+      sample.z + sample.normalZ * side * (sample.width / 2 + 78),
     );
     group.rotation.y = sample.heading;
+    group.scale.setScalar(0.6);
 
     const stepMat = new THREE.MeshStandardMaterial({ color: 0xf0f4ff, roughness: 0.8 });
     const seatMat = new THREE.MeshStandardMaterial({ color, roughness: 0.7 });
@@ -428,16 +463,23 @@ export class TrackWorld {
     if (crowd.instanceColor) crowd.instanceColor.needsUpdate = true;
     group.add(crowd);
 
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(13, 0.5, 31), seatMat);
-    roof.position.set(side * 4, 7.2, 0);
-    roof.rotation.z = side * 0.12;
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(10, 0.4, 25), seatMat);
+    roof.position.set(side * 4, 5.9, 0);
+    roof.rotation.z = side * 0.1;
     group.add(roof);
 
-    for (const z of [-13, 13]) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 7, 6), stepMat);
-      pole.position.set(side * 9.5, 3.5, z);
+    // Estrutura de apoio do telhado e parede de fundo.
+    for (const z of [-13.5, 13.5]) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 7, 6), stepMat);
+      pole.position.set(side * 9.4, 3.5, z);
       group.add(pole);
+      const innerPole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 6.4, 6), stepMat);
+      innerPole.position.set(side * 0.6, 3.2, z);
+      group.add(innerPole);
     }
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 5, 29), stepMat);
+    backWall.position.set(side * 10.2, 2.5, 0);
+    group.add(backWall);
 
     this.scene.add(group);
   }
@@ -447,9 +489,9 @@ export class TrackWorld {
     const treeCount = QUALITY_SETTINGS[this.quality].trees;
 
     const trunkGeo = new THREE.CylinderGeometry(0.45, 0.7, 4, 6);
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x8a5a3b, roughness: 1 });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x7a5a3b, roughness: 1 });
     const leafGeo = new THREE.ConeGeometry(3.1, 7.5, 7);
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x2f9e44, roughness: 0.9, flatShading: true });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, flatShading: true });
 
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
     const leaves = new THREE.InstancedMesh(leafGeo, leafMat, treeCount * 2);
@@ -460,13 +502,12 @@ export class TrackWorld {
     let leafIndex = 0;
 
     for (let i = 0; i < treeCount; i++) {
-      const theta = rng() * Math.PI * 2;
-      // Posiciona sempre do lado de fora da pista, respeitando o raio local.
-      const point = trackPoint(theta);
-      const baseRadius = Math.hypot(point.x, point.z);
-      const extra = 28 + rng() * 78;
-      const x = point.x * (1 + extra / baseRadius);
-      const z = point.z * (1 + extra / baseRadius);
+      // Sempre fora da pista, usando a normal local de uma amostra.
+      const sample = this.track.samples[Math.floor(rng() * this.track.samples.length)];
+      const extra = sample.width / 2 + 20 + rng() * 75;
+      const side = rng() < 0.5 ? 1 : -1;
+      const x = sample.x + sample.normalX * extra * side;
+      const z = sample.z + sample.normalZ * extra * side;
       const s = 0.7 + rng() * 0.9;
       position.set(x, 2 * s, z);
       scale.set(s, s, s);
@@ -478,7 +519,8 @@ export class TrackWorld {
         scale.set(s * (1 - k * 0.28), s * (1 - k * 0.22), s * (1 - k * 0.28));
         matrix.compose(position, quaternion, scale);
         leaves.setMatrixAt(leafIndex, matrix);
-        leaves.setColorAt(leafIndex, new THREE.Color().setHSL(0.29 + rng() * 0.06, 0.55, 0.32 + rng() * 0.12));
+        const color = new THREE.Color(this.theme.tree).offsetHSL(0, 0, (rng() - 0.5) * 0.12);
+        leaves.setColorAt(leafIndex, color);
         leafIndex++;
       }
     }
@@ -490,12 +532,12 @@ export class TrackWorld {
     this.scene.add(trunks, leaves);
 
     // Montanhas ao fundo.
-    const mountainMat = new THREE.MeshStandardMaterial({ color: 0x74b3a0, roughness: 1, flatShading: true });
+    const mountainMat = new THREE.MeshStandardMaterial({ color: this.theme.mountain, roughness: 1, flatShading: true });
     for (let i = 0; i < 14; i++) {
       const angle = (i / 14) * Math.PI * 2 + 0.2;
-      const distance = 320 + rng() * 40;
-      const height = 30 + rng() * 38;
-      const mountain = new THREE.Mesh(new THREE.ConeGeometry(34 + rng() * 22, height, 5), mountainMat);
+      const distance = 350 + rng() * 40;
+      const height = 32 + rng() * 42;
+      const mountain = new THREE.Mesh(new THREE.ConeGeometry(36 + rng() * 24, height, 5), mountainMat);
       mountain.position.set(Math.cos(angle) * distance, height / 2 - 8, Math.sin(angle) * distance);
       mountain.rotation.y = rng() * Math.PI;
       this.scene.add(mountain);
@@ -527,7 +569,7 @@ export class TrackWorld {
     }
 
     // Balões coloridos.
-    const balloonColors = [0xff4d6d, 0xffd23f, 0x2ec4b6, 0x4361ee, 0xff9f1c];
+    const balloonColors = [this.theme.accent, this.theme.curbA, this.theme.curbB, this.theme.tree, this.theme.mountain];
     for (let i = 0; i < 10; i++) {
       const group = new THREE.Group();
       const balloon = new THREE.Mesh(
@@ -552,9 +594,9 @@ export class TrackWorld {
     }
 
     // Bandeirinhas próximas à pista.
-    const flagColors = [0xff4d6d, 0xffd23f, 0x2ec4b6, 0x4361ee, 0x9b5de5];
+    const flagColors = [this.theme.accent, this.theme.curbA, this.theme.curbB, this.theme.tree, this.theme.mountain];
     for (let i = 0; i < 26; i++) {
-      const sample = TRACK_SAMPLES[Math.floor((i / 26) * TRACK_SAMPLES_COUNT)];
+      const sample = this.track.samples[Math.floor((i / 26) * this.track.samples.length)];
       const side = i % 2 === 0 ? 1 : -1;
       const offset = sample.width / 2 + 6;
       const pole = new THREE.Mesh(
@@ -586,7 +628,7 @@ export class TrackWorld {
       emissive: 0x7a5a00,
       emissiveIntensity: 0.35,
     });
-    for (const coin of COINS) {
+    for (const coin of this.track.coins) {
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(coin.x, 1.1, coin.z);
       mesh.rotation.x = Math.PI / 2;
@@ -600,7 +642,7 @@ export class TrackWorld {
 
   private buildItemBoxes(): void {
     const colors = [0xff5ea8, 0x6ee7ff, 0xffe066, 0x9b8cff];
-    for (const box of ITEM_BOXES) {
+    for (const box of this.track.itemBoxes) {
       const group = new THREE.Group();
       const core = new THREE.Mesh(
         new THREE.BoxGeometry(1.7, 1.7, 1.7),
@@ -637,7 +679,7 @@ export class TrackWorld {
     const texture = boostTexture();
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
-    for (const pad of BOOST_PADS) {
+    for (const pad of this.track.boostPads) {
       const mesh = new THREE.Mesh(
         new THREE.PlaneGeometry(6, 8),
         new THREE.MeshBasicMaterial({ map: texture, transparent: true, opacity: 0.9, depthWrite: false }),
@@ -712,3 +754,6 @@ export class TrackWorld {
     });
   }
 }
+
+
+

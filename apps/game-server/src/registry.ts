@@ -7,6 +7,7 @@ export interface ManagedRoom {
   resumeRace(): { ok: boolean; message?: string };
   endRace(): { ok: boolean; message?: string };
   resetRace(): { ok: boolean; message?: string };
+  nextRace(): { ok: boolean; message?: string };
   setLocked(locked: boolean): void;
   kickPlayer(sessionId: string): { ok: boolean; message?: string };
   getDetailedPlayers(): Array<Record<string, unknown>>;

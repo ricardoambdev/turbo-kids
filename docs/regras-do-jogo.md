@@ -2,20 +2,28 @@
 
 ## 1. Objetivo
 
-Completar o percurso de **Parque Turbo** no menor tempo possível, acumulando pontos com moedas, itens e desafios educativos. Todos os pilotos terminam a corrida; não há eliminação.
+Completar o percurso no menor tempo possível, acumulando pontos com moedas, itens e desafios educativos. Todos os pilotos terminam a corrida; não há eliminação.
 
-Configuração padrão:
+Configuração:
 
 | Item | Valor |
 |---|---|
-| Voltas | 3 (configurável de 1 a 5) |
-| Tempo máximo | 240 s (configurável de 60 s a 15 min) |
+| Voltas | 1 a **15** (padrão 3) |
+| Tempo máximo | 1 a 60 min por corrida (padrão 4 min) |
 | Pilotos | até 30 |
-| Pista | Parque Turbo (839 m) |
-| Largura da pista | 18 m |
+| Pistas | **10**, com traçados e temas próprios |
 | Checkpoints | 8 por volta |
 
-## 2. Controles
+## 2. Prontidão, hall e início
+
+- O professor inicia a corrida quando quiser.
+- **Somente pilotos que clicaram em ESTOU PRONTO entram na pista.**
+- Quem não clicou permanece no **hall de entrada** durante a corrida, podendo comprar acessórios e se preparar para a próxima.
+- A corrida só começa se houver pelo menos um piloto pronto.
+- Em uma corrida única, o professor reinicia a sala para a próxima; os pilotos precisam marcar PRONTO novamente.
+- Em um campeonato, quem entrou na primeira rodada forma o **roster**: nas rodadas seguintes, o professor inicia e os inscritos correm automaticamente, sem precisar clicar em PRONTO de novo. Quem ficou de fora permanece no hall.
+
+## 3. Controles
 
 | Tecla | Ação |
 |---|---|
@@ -24,13 +32,32 @@ Configuração padrão:
 | ← | Virar à esquerda |
 | → | Virar à direita |
 | Espaço | Usar o item atual |
-| R | Voltar para a pista (com recarga de 3 s) |
+| R | Voltar para a pista (recarga de 3 s) |
 
-- O kart acelera continuamente enquanto a tecla estiver pressionada.
-- Ao perder o foco da janela, os comandos são zerados para evitar aceleração involuntária.
-- **Assistência infantil:** fora da pista e sem comando de direção, o kart reaponta suavemente para o sentido do traçado, ajudando as crianças a retornar.
+- O kart acelera enquanto a tecla estiver pressionada.
+- Ao perder o foco da janela, os comandos são zerados.
+- Fora da pista e sem comando de direção, o kart reaponta suavemente para o traçado.
 
-## 3. Física (arcade)
+## 4. Pistas
+
+Cada pista tem tema visual, largura, traçado e nível de dificuldade próprios:
+
+| # | Pista | Comprimento | Dificuldade | Curvas |
+|---|---|---:|---|---|
+| 1 | Parque Turbo | 896 m | Fácil | Mistas, raio mínimo ~44 m |
+| 2 | Floresta Veloz | 943 m | Fácil | Sinuosas entre árvores |
+| 3 | Deserto Ardente | 881 m | Médio | Rápidas com chicanes |
+| 4 | Montanha Nevada | 819 m | Médio | Fechadas e geladas |
+| 5 | Fazenda Saltitante | 800 m | Médio | Curvas de celeiro |
+| 6 | Cidade Neon | 961 m | Médio | Sequências em S |
+| 7 | Praia Radical | 1007 m | Difícil | Longas e traiçoeiras |
+| 8 | Castelo Mágico | 1079 m | Difícil | Apertadas ao redor do castelo |
+| 9 | Vulcão Turbulento | 916 m | Difícil | Ganchos na lava |
+| 10 | Espaço Sideral | 1065 m | Difícil | Laços entre estrelas |
+
+O traçado é uma curva fechada e suave, com raio de curvatura sempre maior que a largura da pista — não há dobras na malha. As curvas mais fechadas exigem frear.
+
+## 5. Física e derrapagem
 
 | Parâmetro | Valor |
 |---|---|
@@ -39,82 +66,101 @@ Configuração padrão:
 | Frenagem | 34 m/s² |
 | Ré máxima | −11 m/s |
 | Desaceleração livre | 5,5 m/s² |
-| Velocidade máxima fora da pista | 14 m/s |
-| Taxa de direção | 2,15 rad/s (ajustada pela velocidade) |
-| Raio de colisão | 1,6 m |
+| Fora da pista | máx. 14 m/s (18 m/s com suspensão) |
+| Taxa de direção | 2,3 rad/s (ajustada pela velocidade) |
+| Aderência em alta velocidade | 4,6 (menor = mais derrapagem) |
+| Aderência em baixa velocidade | 11 |
+| Perda de velocidade derrapando | até 35% |
 
-A física é intencionalmente **arcade**: o objetivo é ser fácil e previsível para crianças de 6 a 8 anos, não simular um veículo real.
+**Como funciona a derrapagem:** o bico do kart gira mais rápido que a direção real do movimento. Quanto maior a velocidade e mais fechada a curva, maior o ângulo de derrapagem e mais o kart desliza para fora. Para contornar bem, reduza a velocidade antes da curva e acelere na saída.
+
+- **Pista escorregadia** reduz ainda mais a aderência.
+- **Pneus de Corrida** (garagem) aumentam a resposta da direção em 18%.
+- **Suspensão Off-Road** melhora o desempenho fora da pista.
+- **R** resgata o kart para o traçado.
+- Após 4 s fora da pista, o resgate é automático.
 
 ### Colisões
 
 - Karts se empurram e perdem velocidade ao colidir.
 - Com **escudo**, o piloto protegido quase não perde velocidade e o outro é desacelerado.
-- Colisões fortes geram efeito visual, som e vibração de câmera.
+- Colisões fortes geram som e tremor de câmera.
 
-### Fora da pista
+## 6. Voltas e checkpoints
 
-- A velocidade máxima cai para 14 m/s.
-- Após 4 s fora da pista (ou muito longe do traçado), o kart é resgatado automaticamente.
-- A tecla **R** resgata imediatamente, com recarga.
-
-## 4. Voltas e checkpoints
-
-- A pista é amostrada em **720 pontos**; o progresso contínuo é calculado pela distância percorrida no traçado.
-- Há **8 checkpoints** por volta.
-- A volta só é contabilizada se o piloto passou por pelo menos **5 checkpoints** antes de cruzar a linha.
+- A pista é amostrada em 720 pontos; o progresso é calculado pela distância no traçado.
+- Há 8 checkpoints por volta.
+- A volta só conta se o piloto passou por pelo menos 5 checkpoints.
 - Atalhos que cortam a pista não validam a volta.
-- A classificação usa progresso autoritativo (`volta × comprimento + posição na pista`), não a posição visual.
+- A classificação usa o progresso autoritativo, não a posição visual.
 
-## 5. Itens especiais
+## 7. Itens especiais
 
-As caixas coloridas espalhadas pela pista entregam um item aleatório. Cada piloto carrega **um item por vez**. O item é usado com **Espaço**.
+Caixas coloridas entregam um item aleatório. Cada piloto carrega um item por vez, usado com **Espaço**.
 
 | Item | Efeito | Duração | Peso |
 |---|---|---|---|
 | ⚡ Turbo | +55% de velocidade | 2,4 s | 30% |
 | 🛡️ Escudo | Protege contra colisões | 8 s | 20% |
 | 🚀 Foguete | +95% de velocidade | 2,2 s | 15% |
-| 🧲 Ímã | Atrai moedas em um raio de 16 m | 9 s | 15% |
-| ⭐ Estrela | +30 pontos imediatos | 2,5 s (efeito visual) | 20% |
+| 🧲 Ímã | Atrai moedas em um raio maior | 9 s | 15% |
+| ⭐ Estrela | +30 pontos imediatos | 2,5 s (visual) | 20% |
 
-- As caixas ficam indisponíveis por **4 s** após o uso.
-- Placas de turbo no chão dão um impulso curto de 1,4 s.
+- Caixas ficam indisponíveis por 4 s.
+- Placas de turbo no chão dão impulso curto de 1,4 s.
 
 ### Moedas
 
-- **106 moedas** espalhadas pela pista.
-- Cada moeda vale **2 pontos**.
-- Reaparecem após **9 s** (2,5 s durante a chuva de moedas).
-- O ímã coleta moedas em um raio maior.
+- **103 moedas** por pista.
+- Cada moeda vale **2 pontos** na corrida.
+- Reaparecem após 9 s (2,5 s durante a chuva de moedas).
+- **As moedas coletadas pelo piloto vão para a carteira do perfil**, salva no `localStorage` do navegador.
+- A carteira é usada na **Garagem** do hall.
 
-## 6. Eventos especiais
+## 8. Garagem e acessórios
 
-Acontecem globalmente para todos os pilotos. O primeiro surge por volta dos **22 s** de corrida; depois, a cada **42 s**, com duração de 8–12 s.
+O perfil do piloto guarda **moedas** e **acessórios comprados** no navegador. As compras são permanentes naquele computador e valem para as próximas corridas/campeonatos.
+
+| Acessório | Preço | Efeito |
+|---|---:|---|
+| 🔧 Motor Turbo | 120 | +5% de velocidade máxima |
+| 🛞 Pneus de Corrida | 90 | +18% de resposta na direção |
+| 🪛 Suspensão Off-Road | 80 | Fora da pista: 18 m/s em vez de 14 m/s |
+| 🧲 Ímã de Bolso | 100 | Aumenta o raio de coleta de moedas |
+| 🚀 Turbina de Largada | 150 | Começa cada corrida com 1,5 s de turbo |
+| 🛡️ Escudo de Largada | 130 | Começa cada corrida protegido por 4 s |
+
+- A garagem fica disponível no hall (botão **🛠️ Garagem**).
+- Ao comprar, o acessório é instalado imediatamente e enviado ao servidor no próximo início.
+- Se faltarem moedas, o botão fica desabilitado.
+- O perfil é local; trocar de computador não leva moedas/acessórios.
+
+## 9. Desafios educativos
+
+O primeiro desafio surge por volta dos **12 s** de corrida; depois, a cada **26 s**.
+
+- O kart do piloto **para completamente** enquanto houver um desafio ativo para ele.
+- A pergunta permanece até ser respondida.
+- **Acertou:** recebe +25 pontos e um turbo de 1,8 s; o kart volta a correr.
+- **Errou:** não perde pontos, mas continua parado e recebe **outra pergunta** (tentativa 2, 3…), até acertar.
+- Categorias: Matemática, Português, Ciências, Conhecimentos Gerais e Raciocínio Lógico.
+- A dificuldade da sala filtra o banco de perguntas.
+- O professor pode criar, editar, desativar e excluir perguntas no painel.
+
+## 10. Eventos especiais
+
+Acontecem globalmente. O primeiro surge por volta dos **22 s**; depois, a cada **42 s**, com 8–12 s de duração.
 
 | Evento | Efeito |
 |---|---|
-| 🌟 Chuva de Estrelas | Todos ganham +3 pontos a cada 1,5 s |
-| 🧊 Pista Escorregadia | Direção reduzida pela metade |
-| 🔥 Superaceleração | Velocidade máxima +25% para todos |
-| 🪙 Chuva de Moedas | Moedas reaparecem rápido e todos ganham moedas periodicamente |
-| 🌀 Portal Surpresa | Todos avançam 18 m na pista com impulso |
-| ⚡ Desafio Relâmpago | Dispara imediatamente um desafio educativo |
+| 🌟 Chuva de Estrelas | +3 pontos a cada 1,5 s |
+| 🧊 Pista Escorregadia | Aderência e direção reduzidas |
+| 🔥 Superaceleração | Velocidade máxima +25% |
+| 🪙 Chuva de Moedas | Moedas reaparecem rápido; todos ganham moedas |
+| 🌀 Portal Surpresa | Todos avançam 18 m com impulso |
+| ⚡ Desafio Relâmpago | Dispara desafios imediatamente |
 
-O evento é decidido e cronometrado pelo servidor. Cliente e telão apenas exibem o evento ativo.
-
-## 7. Desafios educativos
-
-O primeiro desafio aparece por volta dos **12 s** de corrida; depois, a cada **26 s**. Cada desafio fica aberto por **12 s**.
-
-- Categorias: Matemática, Português, Ciências, Conhecimentos Gerais e Raciocínio Lógico.
-- Quatro alternativas (A–D), clicáveis ou pelas teclas **1–4**.
-- Resposta correta: **+25 pontos** e um turbo de 1,8 s.
-- Resposta errada: nenhuma penalidade.
-- A resposta certa é revelada ao final do desafio.
-- O professor pode criar, editar, desativar e excluir perguntas no painel.
-- A dificuldade da sala filtra as perguntas: fácil, médio ou difícil.
-
-## 8. Pontuação
+## 11. Pontuação
 
 ### Colocação
 
@@ -134,53 +180,51 @@ O primeiro desafio aparece por volta dos **12 s** de corrida; depois, a cada **2
 
 | Fonte | Pontos |
 |---|---:|
-| Moeda | +2 |
+| Moeda | +2 (e +1 moeda na carteira) |
 | Desafio correto | +25 |
 | Estrela | +30 |
 | Chuva de estrelas | +3 a cada 1,5 s |
-| Chuva de moedas | +1 moeda (+2) a cada 2 s |
+| Chuva de moedas | +1 moeda a cada 2 s |
 
-A pontuação final é calculada no servidor e exibida no pódio. O navegador não pode alterá-la.
+A pontuação da corrida é calculada no servidor. A carteira do perfil é creditada no navegador a cada moeda coletada.
 
-## 9. Conquistas
+## 12. Campeonato
 
-Ao final da corrida, o servidor distribui reconhecimentos:
+- No painel, escolha **Campeonato** e marque as pistas na ordem desejada (padrão: todas as 10).
+- A primeira corrida define o roster de pilotos (quem marcou PRONTO).
+- Ao final de cada pista, o resultado mostra a classificação acumulada e a próxima pista.
+- O professor clica em **➡ Próxima pista**, os pilotos voltam ao hall, podem comprar acessórios e o professor inicia a rodada seguinte.
+- Os inscritos correm automaticamente nas próximas pistas, mesmo sem marcar PRONTO novamente.
+- A pontuação de cada corrida (colocação + moedas + desafios) é somada ao total do campeonato.
+- Ao terminar a última pista, o telão e os pilotos mostram a **classificação final**.
+- **Reiniciar sala** zera o campeonato e volta para a primeira pista.
+
+## 13. Conquistas
 
 - 🏆 **Campeão da Corrida** — 1º lugar.
 - 🥇 **Pódio** — top 3.
-- 🪙 **Colecionador de Moedas** — mais moedas da sala.
+- 🪙 **Colecionador de Moedas** — mais moedas na corrida.
 - 🧠 **Cérebro Turbo** — mais desafios corretos.
 - 🚀 **Foguete Humano** — usou foguete.
 - 🛡️ **Inabalável** — usou escudo.
 - 💪 **Na Pista** — participou, mas não concluiu antes do encerramento.
 
-## 10. Início, pausa e fim
+## 14. Quedas de conexão
 
-- O professor inicia quando quiser; o servidor faz contagem de **3, 2, 1**.
-- Durante a pausa, o cronômetro e os efeitos ficam congelados.
-- A corrida termina quando:
-  - todos os pilotos conectados concluíram as voltas;
-  - o tempo máximo é atingido;
-  - o professor clica em **Encerrar**.
-- Quem não completou aparece no resultado como “não concluiu”, mantendo a pontuação conquistada e a colocação calculada pelo progresso.
-- O professor pode **Reiniciar sala** e começar outra corrida sem reiniciar o servidor.
-
-## 11. Quedas de conexão
-
-- O servidor mantém a vaga do jogador por **25 s**.
+- O servidor mantém a vaga por **25 s**.
 - O veículo fica parado durante a queda.
 - O cliente tenta reconectar automaticamente até 5 vezes.
-- Ao reconectar, o jogador retorna com a mesma sessão, posição, volta e pontuação.
-- Após o prazo, o jogador é removido da sala.
+- Ao reconectar, o piloto retorna com a mesma sessão, posição, volta e pontuação.
+- Após o prazo, o jogador é removido e o campeonato continua com os demais.
 
-## 12. Telão
+## 15. Telão
 
 O telão é um espectador independente, com:
 
-- câmera geral, do líder, de disputa e de chegada;
-- troca automática de câmera a cada 9 s;
-- classificação ao vivo, cronômetro, volta e eventos;
+- câmeras geral, líder, disputa e chegada;
+- troca automática a cada 9 s;
+- classificação ao vivo, cronômetro, volta, pista e eventos;
 - notificações de ultrapassagem, liderança, itens e chegada;
-- pódio final com tempos, moedas e pontos;
+- contagem de pilotos respondendo aos desafios;
+- pódio final e classificação do campeonato;
 - controle manual pelas teclas **1–4** e modo automático com **A**.
-

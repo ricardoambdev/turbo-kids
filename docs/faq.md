@@ -84,7 +84,40 @@ Novos pilotos só entram enquanto a sala está aguardando. Peça ao professor pa
 
 - A sala precisa estar com **desafios educativos** ligados.
 - O primeiro surge em torno de 12 s de corrida; depois a cada 26 s.
+- Pilotos no hall ou já finalizados não recebem desafios.
 - Corridas muito curtas (1 volta terminando antes) podem ter apenas um desafio.
+
+### O kart parou no meio da corrida por causa de uma pergunta
+
+É o comportamento correto. O desafio é **bloqueante**: o kart fica parado até o piloto acertar. Se errar, outra pergunta é enviada (tentativa 2, 3…). Ao acertar, recebe +25 pontos, um turbo e volta a correr.
+
+### Onde ficam as moedas que eu coletei?
+
+As moedas vão para o **perfil local** do navegador (`localStorage`). Abra o jogo no mesmo computador e clique em **🛠️ Garagem** no hall para gastá-las em acessórios.
+
+### Comprei um acessório. Ele vale para esta corrida?
+
+Acessórios comprados no hall valem para a próxima corrida em que o piloto entrar. Eles são permanentes naquele navegador. Se você comprar durante o hall de um campeonato, o efeito entra na próxima pista.
+
+### Por que meu amigo entrou na corrida e eu fiquei no hall?
+
+Somente quem clicou em **ESTOU PRONTO** entra. Quem não clicou permanece no hall até a próxima corrida. No campeonato, quem entrou na primeira rodada forma o roster e corre as pistas seguintes automaticamente.
+
+### Quantas voltas posso configurar?
+
+De **1 a 15** por corrida. Para turmas pequenas, 1–3 voltas costumam ser suficientes.
+
+### O que é o modo campeonato?
+
+O professor escolhe várias pistas; os pilotos correm todas em sequência e somam pontos. Entre as pistas, todos voltam ao hall, podem comprar acessórios e o professor clica em **Próxima pista** ao final de cada corrida.
+
+### Por que o carro derrapa nas curvas?
+
+É intencional. As pistas têm curvas fechadas e o kart desliza quando entra rápido demais. Freie antes da curva e acelere na saída. Pneus de Corrida e suspensão ajudam; o evento "Pista Escorregadia" aumenta a derrapagem.
+
+### Quantas pistas existem?
+
+**10**: Parque Turbo, Floresta Veloz, Deserto Ardente, Montanha Nevada, Fazenda Saltitante, Cidade Neon, Praia Radical, Castelo Mágico, Vulcão Turbulento e Espaço Sideral.
 
 ### O telão não mostra a corrida
 
@@ -147,8 +180,10 @@ Use **Reiniciar sala** no painel. Para reiniciar o servidor, pare e inicie o pro
 ### Onde altero as cores/personagens?
 
 - Personagens e veículos: `packages/shared/src/config.ts`.
-- Pista e obstáculos: `packages/shared/src/track.ts` e `apps/game-client/src/engine/world.ts`.
-- Física: `packages/shared/src/config.ts` (`KART`) e `apps/game-server/src/RaceRoom.ts`.
+- Pistas, temas, traçados e nomes: `packages/shared/src/track.ts`.
+- Acessórios e preços: `packages/shared/src/config.ts` (`ACCESSORIES`).
+- Cenário 3D: `apps/game-client/src/engine/world.ts`.
+- Física/derrapagem: `packages/shared/src/config.ts` (`KART`) e `apps/game-server/src/RaceRoom.ts`.
 - Interface: `apps/game-client/src/styles/*.css`.
 
 ### Como adicionar uma pergunta inicial?

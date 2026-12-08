@@ -5,10 +5,12 @@
 
 export type CharacterId = "lion" | "panda" | "rabbit" | "fox" | "dino" | "cat";
 export type VehicleId = "sport" | "buggy" | "turbo" | "future";
+export type AccessoryId = "engine" | "tires" | "suspension" | "magnet" | "startTurbo" | "startShield";
 export type ItemType = "turbo" | "shield" | "rocket" | "magnet" | "star";
 export type RacePhase = "waiting" | "countdown" | "racing" | "paused" | "finished";
 export type Difficulty = "facil" | "medio" | "dificil";
 export type ChallengeCategory = "matematica" | "portugues" | "ciencias" | "geral" | "logica";
+export type RoomMode = "single" | "championship";
 export type SpecialEventName =
   | "chuva_estrelas"
   | "pista_escorregadia"
@@ -44,15 +46,41 @@ export interface ItemInfo {
   weight: number;
 }
 
+export interface AccessoryInfo {
+  id: AccessoryId;
+  name: string;
+  emoji: string;
+  description: string;
+  price: number;
+}
+
 export interface RoomConfig {
   name: string;
   code: string;
   maxPlayers: number;
   laps: number;
   trackId: string;
+  trackIds: string[];
+  mode: RoomMode;
   challengesEnabled: boolean;
   difficulty: Difficulty;
   maxRaceSeconds: number;
+}
+
+export interface TrackTheme {
+  skyTop: number;
+  skyBottom: number;
+  fog: number;
+  ground: number;
+  groundDark: number;
+  road: number;
+  curbA: number;
+  curbB: number;
+  tree: number;
+  treeDark: number;
+  mountain: number;
+  accent: number;
+  stars?: boolean;
 }
 
 export interface TrackInfo {
@@ -61,6 +89,9 @@ export interface TrackInfo {
   description: string;
   laps: number;
   width: number;
+  difficulty: Difficulty;
+  order: number;
+  theme: TrackTheme;
 }
 
 export interface Vec3 {
@@ -106,6 +137,7 @@ export interface ChallengeStartedPayload {
   question: string;
   alternatives: string[];
   durationMs: number;
+  attempt?: number;
 }
 
 export interface ChallengeResultPayload {
@@ -157,6 +189,27 @@ export interface RaceResult {
   finishTime: number;
   completed: boolean;
   achievements: string[];
+  championshipPoints: number;
+}
+
+export interface ChampionshipStanding {
+  playerId: string;
+  nickname: string;
+  character: CharacterId;
+  points: number;
+  races: number;
+  position: number;
+}
+
+export interface ChampionshipPayload {
+  enabled: boolean;
+  standings: ChampionshipStanding[];
+  round: number;
+  totalRounds: number;
+  isFinal: boolean;
+  nextTrackId: string | null;
+  nextTrackName: string | null;
+  tracks: string[];
 }
 
 export interface RoomSummary {
@@ -169,6 +222,11 @@ export interface RoomSummary {
   phase: RacePhase;
   laps: number;
   trackId: string;
+  trackName: string;
+  trackIndex: number;
+  trackCount: number;
+  mode: RoomMode;
+  championshipComplete: boolean;
   challengesEnabled: boolean;
   difficulty: Difficulty;
   locked: boolean;

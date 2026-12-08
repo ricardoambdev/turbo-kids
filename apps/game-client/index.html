@@ -28,10 +28,9 @@
           <span class="mini-brand-icon">🏎️</span>
           <span>TURBO KIDS</span>
         </div>
-        <nav class="home-links">
-          <a href="/screen" target="_blank" rel="noopener">📺 Abrir telão</a>
-          <a href="/admin" target="_blank" rel="noopener">🧑‍🏫 Professor</a>
-        </nav>
+        <div class="home-wallet" title="Moedas do seu perfil">
+          🪙 <b id="home-wallet">0</b>
+        </div>
       </header>
 
       <main class="home-main">
@@ -51,9 +50,9 @@
 
           <ul class="hero-features">
             <li><b>30</b> pilotos ao mesmo tempo</li>
-            <li><b>3</b> voltas cheias de turbo</li>
+            <li><b>10</b> pistas diferentes</li>
             <li><b>🧠</b> desafios educativos</li>
-            <li><b>📺</b> transmissão no telão</li>
+            <li><b>🏆</b> modo campeonato</li>
           </ul>
         </section>
 
@@ -122,7 +121,11 @@
           SALA <b id="lobby-code">----</b>
           <button id="copy-code" class="copy-btn" title="Copiar código">⧉</button>
         </div>
-        <button id="leave-btn" class="ghost-btn">Sair da sala</button>
+        <div class="lobby-top-actions">
+          <div class="lobby-wallet" title="Moedas do seu perfil">🪙 <b id="lobby-wallet">0</b></div>
+          <button id="garage-btn" class="ghost-btn">🛠️ Garagem</button>
+          <button id="leave-btn" class="ghost-btn">Sair da sala</button>
+        </div>
       </header>
 
       <main class="lobby-main">
@@ -141,6 +144,7 @@
             <span class="dot"></span>
             <span id="lobby-status-text">Aguardando o professor iniciar a corrida…</span>
           </div>
+          <div id="lobby-championship" class="lobby-championship hidden"></div>
 
           <div class="my-kart">
             <div class="my-kart-avatar" id="my-avatar">🦁</div>
@@ -185,6 +189,7 @@
 
       <div class="hud-top-center">
         <div class="hud-timer" id="hud-timer">00:00.0</div>
+        <div class="hud-track" id="hud-track">Parque Turbo</div>
         <div id="event-banner" class="event-banner hidden">
           <span id="event-emoji">🌟</span>
           <div><b id="event-name">Evento</b><small id="event-desc"></small></div>
@@ -227,7 +232,7 @@
         <div class="challenge-card">
           <div class="challenge-head">
             <span>🧠 DESAFIO TURBO</span>
-            <span class="challenge-timer" id="challenge-timer">12s</span>
+            <span class="challenge-timer" id="challenge-attempt">Tentativa 1</span>
           </div>
           <p id="challenge-question">Pergunta</p>
           <div id="challenge-options" class="challenge-options"></div>
@@ -254,10 +259,33 @@
             <tbody id="results-body"></tbody>
           </table>
         </div>
+        <div id="championship-results" class="championship-results hidden">
+          <h3 id="championship-results-title">🏆 Campeonato</h3>
+          <p id="championship-results-subtitle"></p>
+          <div id="championship-results-list"></div>
+        </div>
         <div class="results-actions">
           <button id="results-home" class="ghost-btn light">Voltar ao início</button>
+          <span id="results-wallet"></span>
           <span id="results-wait">Aguardando o professor iniciar outra corrida…</span>
         </div>
+      </div>
+    </div>
+
+    <!-- ============================== GARAGEM ============================= -->
+    <div id="garage-modal" class="garage-backdrop hidden">
+      <div class="garage-card">
+        <div class="garage-head">
+          <div>
+            <span class="eyebrow">HALL DE ENTRADA</span>
+            <h2>🛠️ Garagem do piloto</h2>
+            <p>Gaste as moedas do seu perfil em acessórios permanentes.</p>
+          </div>
+          <div class="garage-wallet">🪙 <b id="garage-wallet">0</b></div>
+          <button id="garage-close" class="icon-btn" title="Fechar">✕</button>
+        </div>
+        <div id="garage-items" class="garage-items"></div>
+        <p class="garage-foot">Os acessórios comprados ficam salvos neste navegador e valem para as próximas corridas.</p>
       </div>
     </div>
 

@@ -1,6 +1,6 @@
 # 🧪 Testes
 
-O projeto inclui testes de unidade, integração, corrida completa, reconexão e carga com 30 jogadores.
+O projeto inclui testes de unidade, integração, corrida completa, campeonato, reconexão e carga com 30 jogadores.
 
 ## 1. Pré-requisitos
 
@@ -28,10 +28,10 @@ npm test
 
 Valida no pacote compartilhado:
 
-- comprimento e fechamento da pista;
+- comprimento, fechamento e curvatura mínima das **10 pistas**;
 - consistência entre posição e progresso;
 - cálculo de distância lateral (off-road);
-- 30 posições de largada sem sobreposição;
+- 30 posições de largada dentro da pista e sem sobreposição;
 - checkpoints;
 - moedas e caixas dentro da pista;
 - amostragem por distância;
@@ -40,8 +40,8 @@ Valida no pacote compartilhado:
 Saída esperada:
 
 ```text
-Trilha: testes da pista e configuração
-✅ Testes da pista passaram.
+Trilha: testes das pistas e configuração
+✅ Testes das 10 pistas passaram.
 ```
 
 ## 3. Integração (2 jogadores + API)
@@ -84,18 +84,18 @@ Verificações cobertas:
 node scripts/autopilot-test.mjs
 ```
 
-Um piloto automático segue a pista usando a geometria compartilhada e completa **1 volta**. O teste valida:
+Um piloto automático segue a pista usando a geometria compartilhada e completa **1 volta**. O teste pergunta e responde corretamente aos desafios (via banco de perguntas), valida o bloqueio do kart, e verifica:
 
 - simulação e cronômetro;
 - coleta de moedas;
 - caixa de item e uso de item;
-- desafio educativo (início e resposta);
+- desafio educativo (início, bloqueio e resposta);
 - mensagem de chegada;
 - resultado final com pontuação e conquistas;
 - salvamento no histórico;
 - recebimento do resultado pelo telão.
 
-Tempo aproximado: 30–50 s.
+Tempo aproximado: 30–60 s.
 
 ## 5. Reconexão
 
@@ -111,7 +111,26 @@ O teste:
 4. reconecta com `client.reconnect(room.reconnectionToken)`;
 5. confirma mesma sessão, mesmo jogador e corrida preservada.
 
-## 6. Carga com 30 jogadores
+## 6. Campeonato
+
+```bash
+node scripts/championship-test.mjs
+```
+
+Cenário:
+
+- sala em modo campeonato com 2 pistas e 15 voltas;
+- três jogadores (dois PRONTOS e um no hall);
+- somente os prontos entram na pista;
+- jogador do hall pode se preparar para a próxima;
+- resultado com classificação acumulada e próxima pista;
+- **Próxima pista** troca o traçado e volta ao hall;
+- inscritos correm a segunda rodada sem novo PRONTO;
+- jogador do hall continua de fora;
+- classificação final detectada;
+- reset limpa o campeonato.
+
+## 7. Carga com 30 jogadores
 
 ```bash
 node scripts/load-test.mjs
@@ -136,39 +155,42 @@ Saída de referência (executada neste projeto):
 ✅ API respondeu durante a carga
 ```
 
-## 7. Resultados obtidos
+## 8. Resultados obtidos
 
 | Teste | Status |
 |---|---|
-| `npm test` — pista/shared | ✅ |
+| `npm test` — 10 pistas/shared | ✅ |
 | `integration-test.mjs` | ✅ |
 | `autopilot-test.mjs` | ✅ 13/13 verificações |
 | `reconnect-test.mjs` | ✅ 8/8 verificações |
+| `championship-test.mjs` | ✅ 20/20 verificações |
 | `load-test.mjs` | ✅ 30/30 pilotos, API < 5 ms |
 
-## 8. Teste visual/manual (navegador)
+## 9. Teste visual/manual (navegador)
 
-1. Crie uma sala no painel.
+1. Crie uma sala no painel (teste também um campeonato com 2 pistas).
 2. Abra o jogo em duas janelas com apelidos diferentes.
 3. Abra o telão com o código.
-4. Inicie a corrida.
+4. Inicie a corrida apenas com um dos pilotos pronto.
 5. Verifique:
    - karts e nomes;
-   - HUD (volta, lugar, tempo, item, minimapa);
-   - setas e espaço;
+   - HUD (volta, lugar, tempo, item, minimapa, pista);
+   - setas, espaço e derrapagem nas curvas;
+   - jogador não pronto permanece no hall;
    - entrada em caixas e coleta de moedas;
-   - desafio após ~12 s;
+   - carteira de moedas e garagem;
+   - desafio após ~12 s: kart parado, erro gera nova pergunta, acerto libera;
    - evento após ~22 s;
    - telão alternando câmeras;
    - pausa e retomada;
-   - pódio e histórico.
+   - pódio, histórico e classificação do campeonato.
 
 ### Dica para avaliar sem jogar
 
 - Use a aba do telão em modo automático para observar a pista.
 - No painel, ao final, confira o histórico e as conquistas.
 
-## 9. Problemas comuns nos testes
+## 10. Problemas comuns nos testes
 
 | Sintoma | Solução |
 |---|---|
@@ -179,13 +201,13 @@ Saída de referência (executada neste projeto):
 | Teste de carga falha em moedas | Variação normal de trajetória; o teste exige 25% dos pilotos |
 | Cliente não conecta em `localhost:5173` | Confirme o servidor em `2567` e `VITE_SERVER_URL` |
 
-## 10. Observações técnicas
+## 11. Observações técnicas
 
 - Os scripts usam o WebSocket da dependência `ws` no Node; o WebSocket nativo do Node 26 não é compatível com o handshake binário do Colyseus 0.16.
 - O schema foi fixado em `@colyseus/schema@3.0.65` para compatibilidade com `@colyseus/core@0.16.22` e `colyseus.js@0.16.22`.
 - O teste de carga não substitui um teste real em 30 computadores, mas valida o caminho de rede, estado e simulação com 30 sessões simultâneas.
 
-## 11. Integração contínua (GitHub Actions)
+## 12. Integração contínua (GitHub Actions)
 
 O workflow `.github/workflows/ci.yml` roda a cada push em `main`:
 
@@ -195,7 +217,8 @@ O workflow `.github/workflows/ci.yml` roda a cada push em `main`:
 4. sobe o servidor em segundo plano;
 5. `integration-test.mjs`;
 6. `reconnect-test.mjs`;
-7. `autopilot-test.mjs`.
+7. `championship-test.mjs`;
+8. `autopilot-test.mjs`.
 
 O badge de status está no topo do [README](../README.md). Na última execução, todos os passos passaram.
 
@@ -207,6 +230,8 @@ npm test
 npm start   # em outro terminal
 node scripts/integration-test.mjs
 node scripts/reconnect-test.mjs
+node scripts/championship-test.mjs
 node scripts/autopilot-test.mjs
 ```
+
 

@@ -49,6 +49,8 @@ async function main() {
   const client = new Client(BASE);
   const room = await client.joinById(created.roomId, { nickname: "Reconector", character: "cat", vehicle: "turbo" });
   room.onMessage("*", () => {});
+  room.send("player:ready", { ready: true });
+  await sleep(250);
   const oldSession = room.sessionId;
   await json(`/api/rooms/${CODE}/start`, { method: "POST", headers: auth });
 
@@ -107,3 +109,4 @@ main().catch((error) => {
   console.error("\n❌ Teste interrompido:", error);
   process.exit(1);
 });
+

@@ -9,11 +9,13 @@ import {
   CHALLENGE_CATEGORIES,
   DEFAULT_LAPS,
   DEFAULT_MAX_RACE_SECONDS,
+  MAX_LAPS,
   MAX_PLAYERS,
   TRACKS,
   sanitizeCode,
   type ChallengeQuestion,
   type RoomConfig,
+  type RoomMode,
 } from "@turbo-kids/shared";
 import { RaceRoom } from "./RaceRoom";
 import {
@@ -149,19 +151,35 @@ app.post("/api/rooms", requireAdmin, async (req, res) => {
       code = generateCode();
     }
 
+    const requestedTracks: string[] = Array.isArray(body.trackIds)
+      ? (body.trackIds as unknown[]).map(String).filter((id: string) => TRACKS.some((track) => track.id === id))
+      : [];
+    const singleTrack: string = TRACKS.some((track) => track.id === String(body.trackId))
+      ? String(body.trackId)
+      : TRACKS[0].id;
+    const mode: RoomMode = body.mode === "championship" ? "championship" : "single";
+    const trackIds: string[] =
+      mode === "championship"
+        ? requestedTracks.length > 0
+          ? Array.from(new Set<string>(requestedTracks))
+          : TRACKS.map((track) => track.id)
+        : [singleTrack];
+
     const config: RoomConfig = {
       name: String(body.name || "Corrida Turbo Kids").slice(0, 40),
       code,
       maxPlayers: Math.max(1, Math.min(MAX_PLAYERS, Math.round(Number(body.maxPlayers) || MAX_PLAYERS))),
-      laps: Math.max(1, Math.min(5, Math.round(Number(body.laps) || DEFAULT_LAPS))),
-      trackId: String(body.trackId || TRACKS[0].id),
+      laps: Math.max(1, Math.min(MAX_LAPS, Math.round(Number(body.laps) || DEFAULT_LAPS))),
+      trackId: trackIds[0],
+      trackIds,
+      mode,
       challengesEnabled: body.challengesEnabled !== false,
       difficulty: ["facil", "medio", "dificil"].includes(String(body.difficulty))
         ? body.difficulty
         : "facil",
       maxRaceSeconds: Math.max(
         60,
-        Math.min(900, Math.round(Number(body.maxRaceSeconds) || DEFAULT_MAX_RACE_SECONDS)),
+        Math.min(3600, Math.round(Number(body.maxRaceSeconds) || DEFAULT_MAX_RACE_SECONDS)),
       ),
     };
 
@@ -179,7 +197,7 @@ app.post("/api/rooms", requireAdmin, async (req, res) => {
   }
 });
 
-function roomAction(action: "start" | "pause" | "resume" | "end" | "reset" | "lock" | "unlock" | "close") {
+function roomAction(action: "start" | "pause" | "resume" | "end" | "reset" | "next" | "lock" | "unlock" | "close") {
   return (req: Request, res: Response): void => {
     const entry = getRoomEntry(String(req.params.code));
     if (!entry) {
@@ -204,6 +222,9 @@ function roomAction(action: "start" | "pause" | "resume" | "end" | "reset" | "lo
       case "reset":
         result = room.resetRace();
         break;
+      case "next":
+        result = room.nextRace();
+        break;
       case "lock":
         room.setLocked(true);
         break;
@@ -223,6 +244,7 @@ app.post("/api/rooms/:code/pause", requireAdmin, roomAction("pause"));
 app.post("/api/rooms/:code/resume", requireAdmin, roomAction("resume"));
 app.post("/api/rooms/:code/end", requireAdmin, roomAction("end"));
 app.post("/api/rooms/:code/reset", requireAdmin, roomAction("reset"));
+app.post("/api/rooms/:code/next", requireAdmin, roomAction("next"));
 app.post("/api/rooms/:code/lock", requireAdmin, roomAction("lock"));
 app.post("/api/rooms/:code/unlock", requireAdmin, roomAction("unlock"));
 app.post("/api/rooms/:code/close", requireAdmin, roomAction("close"));

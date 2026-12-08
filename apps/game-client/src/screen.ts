@@ -3,17 +3,19 @@ import * as THREE from "three";
 import { Client, Room } from "colyseus.js";
 import {
   SPECIAL_EVENTS,
-  TRACK_SAMPLES,
+  getTrackData,
   characterById,
   formatTime,
   itemById,
   lerpAngle,
   ordinal,
+  type ChampionshipPayload,
   type CharacterId,
   type ChallengeStartedPayload,
   type GraphicsQuality,
   type ItemType,
   type RaceResult,
+  type TrackData,
   type VehicleId,
 } from "@turbo-kids/shared";
 import { SERVER_URL } from "./config";
@@ -29,7 +31,9 @@ interface NetPlayer {
   x: number;
   z: number;
   heading: number;
+  moveHeading: number;
   speed: number;
+  drift: number;
   lap: number;
   place: number;
   progress: number;
@@ -39,6 +43,9 @@ interface NetPlayer {
   coins: number;
   item: string;
   connected: boolean;
+  inRace: boolean;
+  challengeBlocked: boolean;
+  championshipPoints: number;
 }
 
 interface PlayerMap {
@@ -50,7 +57,10 @@ interface PlayerMap {
 interface NetState {
   roomCode: string;
   roomName: string;
+  trackId: string;
+  trackName: string;
   phase: "waiting" | "countdown" | "racing" | "paused" | "finished";
+  mode: "single" | "championship";
   laps: number;
   maxPlayers: number;
   countdown: number;
@@ -58,7 +68,12 @@ interface NetState {
   activeEvent: string;
   eventRemaining: number;
   challengeJson: string;
-  challengeRemaining: number;
+  challengeBlockedCount: number;
+  challengeActiveCount: number;
+  trackIndex: number;
+  trackCount: number;
+  championshipStarted: boolean;
+  championshipComplete: boolean;
   players: PlayerMap;
 }
 
@@ -75,6 +90,11 @@ interface VisualKart {
 interface RaceEndPayload {
   results: RaceResult[];
   reason: string;
+  trackName?: string;
+  mode?: "single" | "championship";
+  trackIndex?: number;
+  trackCount?: number;
+  championship?: ChampionshipPayload;
 }
 
 type CameraKind = "overview" | "leader" | "battle" | "finish" | "results";
@@ -86,6 +106,7 @@ const canvas = $<HTMLCanvasElement>("screen-canvas");
 let world: TrackWorld | null = null;
 let renderer: GameRenderer | null = null;
 let room: Room<NetState> | null = null;
+let currentTrack: TrackData = getTrackData("parque-turbo");
 let connected = false;
 let elapsed = 0;
 let lastFrame = performance.now();
@@ -102,14 +123,13 @@ let resultsShown = false;
 let toastTimer = 0;
 let lastPhase = "";
 let currentChallengeId = "";
-const dismissedChallenges = new Set<string>();
 const visuals = new Map<string, VisualKart>();
 const prevPlaces = new Map<string, number>();
 const cameraTarget = new THREE.Vector3(0, 0, 0);
 const cameraLook = new THREE.Vector3(0, 0, 0);
 let cameraInitialized = false;
 
-const startPoint = TRACK_SAMPLES[0];
+let startPoint = currentTrack.samples[0];
 
 /* -------------------------------- conexão ------------------------------- */
 
@@ -227,7 +247,10 @@ function setupRoom(joined: Room<NetState>): void {
   $("screen-hud").classList.remove("hidden");
 
   const quality: GraphicsQuality = (params.get("quality") as GraphicsQuality) || "media";
-  world = new TrackWorld(quality === "alta" ? "alta" : "media");
+  const initialState = joined.state as NetState;
+  currentTrack = getTrackData(initialState?.trackId || "parque-turbo");
+  startPoint = currentTrack.samples[0];
+  world = new TrackWorld(currentTrack, quality === "alta" ? "alta" : "media");
   renderer = new GameRenderer(canvas, world.scene, quality === "alta" ? "alta" : "media");
   requestAnimationFrame(loop);
 
@@ -303,10 +326,6 @@ function setupRoom(joined: Room<NetState>): void {
   joined.onMessage("challenge:started", (payload: ChallengeStartedPayload) => {
     renderChallenge(payload);
   });
-  joined.onMessage("challenge:ended", (payload: { correctIndex: number }) => {
-    if (currentChallengeId) dismissedChallenges.add(currentChallengeId);
-    revealChallengeAnswer(payload.correctIndex);
-  });
 
   joined.onMessage("leaderboard:update", () => {
     /* a classificação é lida diretamente do estado sincronizado */
@@ -332,8 +351,11 @@ function showToast(text: string, duration = 2400): void {
 }
 
 function rankPlayers(state: NetState): Array<[string, NetPlayer]> {
+  const racing = state.phase !== "waiting" && state.phase !== "countdown";
   const players: Array<[string, NetPlayer]> = [];
-  state.players.forEach((p, id) => players.push([id, p]));
+  state.players.forEach((p, id) => {
+    if (!racing || p.inRace) players.push([id, p]);
+  });
   players.sort((a, b) => (a[1].place || 99) - (b[1].place || 99));
   return players;
 }
@@ -345,10 +367,14 @@ function updateHud(state: NetState): void {
   const ranked = rankPlayers(state);
   const leader = ranked[0]?.[1];
   $("screen-lap").textContent = `${Math.min((leader?.lap ?? 0) + 1, state.laps)}/${state.laps}`;
-  $("screen-players").textContent = String(state.players.size);
+  $("screen-players").textContent = String(ranked.length);
   $("screen-leader").textContent = leader ? leader.nickname : "—";
   $("screen-phase").textContent =
     state.phase === "waiting" ? "AGUARDANDO" : state.phase === "countdown" ? "PREPARANDO" : state.phase === "finished" ? "ENCERRADA" : state.phase === "paused" ? "PAUSADO" : "AO VIVO";
+  $("screen-room-name").textContent =
+    state.mode === "championship"
+      ? `${state.trackName} • ${state.trackIndex}/${state.trackCount}`
+      : state.trackName || state.roomName;
 
   const now = performance.now();
   if (now - lastRankingRender > 300) {
@@ -361,7 +387,9 @@ function updateHud(state: NetState): void {
   waiting.classList.toggle("hidden", state.phase !== "waiting" && state.phase !== "countdown");
   if (state.phase === "waiting" || state.phase === "countdown") {
     $("screen-waiting-title").textContent =
-      state.phase === "countdown" ? `A corrida começa em ${Math.max(1, state.countdown)}…` : "O professor vai iniciar a corrida…";
+      state.phase === "countdown"
+        ? `A corrida começa em ${Math.max(1, state.countdown)}…`
+        : `${state.trackName} — o professor vai iniciar a corrida…`;
     if (now - lastWaitingRender > 500) {
       lastWaitingRender = now;
       const container = $("screen-waiting-players");
@@ -382,16 +410,19 @@ function updateHud(state: NetState): void {
     eventEl.classList.add("hidden");
   }
 
-  if (state.challengeJson) {
+  const blocked = state.challengeBlockedCount || 0;
+  if (blocked > 0 && state.challengeJson) {
     try {
       const payload = JSON.parse(state.challengeJson) as ChallengeStartedPayload;
-      if (!dismissedChallenges.has(payload.id)) {
-        if (payload.id !== currentChallengeId) renderChallenge(payload);
-        $("screen-challenge-timer").textContent = `${Math.max(0, Math.ceil(state.challengeRemaining))}s`;
-      }
+      if (payload.id !== currentChallengeId) renderChallenge(payload);
+      $("screen-challenge-timer").textContent = `${blocked} piloto${blocked === 1 ? "" : "s"}`;
+      $("screen-challenge").classList.remove("hidden");
     } catch {
       /* ignore */
     }
+  } else {
+    $("screen-challenge").classList.add("hidden");
+    currentChallengeId = "";
   }
 }
 
@@ -474,11 +505,32 @@ function showResults(payload: RaceEndPayload): void {
         <b>${result.position}</b>
         <span>${characterById(result.character).emoji}</span>
         <span class="rname">${escapeHtml(result.nickname)}</span>
-        <span>${result.completed ? formatTime(result.finishTime) : "—"}</span>
+        <span>${result.completed ? formatTime(result.finishTime) : "-"}</span>
         <span class="rscore">${result.score} pts</span>
       </div>`,
     )
     .join("");
+
+  const championship = payload.championship;
+  const championshipEl = $("screen-championship");
+  if (championship?.enabled) {
+    championshipEl.classList.remove("hidden");
+    championshipEl.innerHTML = `<h3>🏆 ${championship.isFinal ? "Classificação final do campeonato" : "Campeonato"}</h3>
+      <p>${championship.isFinal ? "Todas as pistas concluídas!" : `Rodada ${championship.round}/${championship.totalRounds} • Próxima pista: ${escapeHtml(championship.nextTrackName ?? "—")}`}</p>
+      ${championship.standings
+        .map(
+          (standing) => `<div class="screen-results-row">
+            <b>${standing.position}</b>
+            <span>${characterById(standing.character).emoji}</span>
+            <span class="rname">${escapeHtml(standing.nickname)}</span>
+            <span>${standing.races} corridas</span>
+            <span class="rscore">${standing.points} pts</span>
+          </div>`,
+        )
+        .join("")}`;
+  } else {
+    championshipEl.classList.add("hidden");
+  }
 
   $("screen-results").classList.remove("hidden");
 }
@@ -538,7 +590,7 @@ function disposeVisual(visual: VisualKart): void {
 
 function loop(now: number): void {
   requestAnimationFrame(loop);
-  if (!room || !world || !renderer) return;
+  if (!room || !renderer) return;
   const dt = Math.min(0.06, (now - lastFrame) / 1000);
   lastFrame = now;
   elapsed += dt;
@@ -546,8 +598,24 @@ function loop(now: number): void {
   const state = room.state as NetState;
   if (!state || !state.players) return;
 
+  if (state.trackId && state.trackId !== currentTrack.info.id) {
+    for (const visual of visuals.values()) disposeVisual(visual);
+    visuals.clear();
+    world?.dispose();
+    currentTrack = getTrackData(state.trackId);
+    startPoint = currentTrack.samples[0];
+    world = new TrackWorld(currentTrack, renderer.qualityLevel);
+    cameraInitialized = false;
+    hideResults();
+    showToast(`🏁 ${currentTrack.info.name}`, 2400);
+  }
+  if (!world) return;
+
+  const racing = state.phase !== "waiting" && state.phase !== "countdown";
   const players: Array<[string, NetPlayer]> = [];
-  state.players.forEach((p, id) => players.push([id, p]));
+  state.players.forEach((p, id) => {
+    if (!racing || p.inRace) players.push([id, p]);
+  });
 
   const alive = new Set(players.map(([id]) => id));
   for (const [id, visual] of visuals) {
@@ -594,7 +662,9 @@ function loop(now: number): void {
 function updateCamera(dt: number, state: NetState, players: Array<[string, NetPlayer]>): void {
   if (!renderer) return;
   const camera = renderer.camera;
-  const ranked = [...players].sort((a, b) => (a[1].place || 99) - (b[1].place || 99));
+  const ranked = [...players]
+    .filter(([, p]) => state.phase === "waiting" || state.phase === "countdown" || p.inRace)
+    .sort((a, b) => (a[1].place || 99) - (b[1].place || 99));
   const leader = ranked[0]?.[1];
 
   let desired = new THREE.Vector3();
@@ -642,7 +712,7 @@ function updateCamera(dt: number, state: NetState, players: Array<[string, NetPl
       look.set(leader.x, 0, leader.z).addScaledVector(forward, 14);
     } else {
       const angle = elapsed * 0.1;
-      desired.set(Math.cos(angle) * 190, 150, Math.sin(angle) * 190);
+      desired.set(Math.cos(angle) * 300, 230, Math.sin(angle) * 300);
       look.set(0, 0, 0);
     }
   }

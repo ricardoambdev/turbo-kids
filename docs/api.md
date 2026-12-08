@@ -48,7 +48,7 @@ Requer token. Revoga a sessão atual.
   "rooms": 2,
   "players": 17,
   "dataDir": "/app/data",
-  "tracks": [{ "id": "parque-turbo", "name": "Parque Turbo", "laps": 3, "width": 18 }],
+  "tracks": [{ "id": "parque-turbo", "name": "Parque Turbo", "order": 1, "difficulty": "facil", "width": 16.6 }],
   "maxPlayers": 30,
   "challengeCategories": {
     "matematica": "Matemática",
@@ -78,7 +78,12 @@ Lista resumos de salas.
       "maxPlayers": 30,
       "phase": "racing",
       "laps": 3,
-      "trackId": "parque-turbo",
+      "trackId": "floresta-veloz",
+      "trackName": "Floresta Veloz",
+      "trackIndex": 2,
+      "trackCount": 10,
+      "mode": "championship",
+      "championshipComplete": false,
       "challengesEnabled": true,
       "difficulty": "facil",
       "locked": false,
@@ -117,11 +122,12 @@ Usado pelo jogador e pelo telão para resolver o código.
 
 ```json
 {
-  "name": "Corrida da Turma 1",
+  "name": "Campeonato da Turma 1",
   "code": "ABCD",
+  "mode": "championship",
+  "trackIds": ["parque-turbo", "floresta-veloz", "deserto-ardente"],
   "maxPlayers": 30,
-  "laps": 3,
-  "trackId": "parque-turbo",
+  "laps": 5,
   "challengesEnabled": true,
   "difficulty": "facil",
   "maxRaceSeconds": 240
@@ -129,8 +135,12 @@ Usado pelo jogador e pelo telão para resolver o código.
 ```
 
 - `code` é opcional (gerado automaticamente).
+- `mode`: `single` (corrida única) ou `championship`.
+- `trackIds`: usado no campeonato, na ordem das rodadas. Se vazio, usa as 10 pistas.
+- `trackId`: usado na corrida única (ou primeira pista).
 - `difficulty`: `facil`, `medio` ou `dificil`.
-- `maxRaceSeconds`: 60 a 900.
+- `laps`: 1 a 15.
+- `maxRaceSeconds`: 60 a 3600.
 
 Resposta `201`:
 
@@ -142,11 +152,12 @@ Resposta `201`:
 
 | Rota | Efeito |
 |---|---|
-| `POST /api/rooms/:code/start` | Inicia contagem e corrida |
+| `POST /api/rooms/:code/start` | Inicia contagem/corrida apenas com pilotos PRONTOS (ou roster do campeonato) |
 | `POST /api/rooms/:code/pause` | Pausa a corrida |
 | `POST /api/rooms/:code/resume` | Retoma |
 | `POST /api/rooms/:code/end` | Encerra e gera resultado |
-| `POST /api/rooms/:code/reset` | Volta ao lobby |
+| `POST /api/rooms/:code/next` | Prepara a próxima pista do campeonato e volta ao hall |
+| `POST /api/rooms/:code/reset` | Reinicia a sala/campeonato |
 | `POST /api/rooms/:code/lock` | Bloqueia entradas |
 | `POST /api/rooms/:code/unlock` | Libera entradas |
 | `POST /api/rooms/:code/close` | Fecha a sala |
@@ -216,11 +227,38 @@ Corpo:
           "coins": 9,
           "finishTime": 92340,
           "completed": true,
-          "achievements": ["🏆 Campeão da Corrida", "🥇 Pódio"]
+          "achievements": ["🏆 Campeão da Corrida", "🥇 Pódio"],
+          "championshipPoints": 148
         }
       ]
     }
   ]
+}
+```
+
+### `race:end` (WebSocket)
+
+```json
+{
+  "results": [],
+  "reason": "todos",
+  "trackId": "floresta-veloz",
+  "trackName": "Floresta Veloz",
+  "mode": "championship",
+  "trackIndex": 2,
+  "trackCount": 10,
+  "championship": {
+    "enabled": true,
+    "standings": [
+      { "playerId": "sessao", "nickname": "TurboLeo", "character": "lion", "points": 286, "races": 2, "position": 1 }
+    ],
+    "round": 2,
+    "totalRounds": 10,
+    "isFinal": false,
+    "nextTrackId": "deserto-ardente",
+    "nextTrackName": "Deserto Ardente",
+    "tracks": ["Parque Turbo", "Floresta Veloz", "Deserto Ardente"]
+  }
 }
 ```
 

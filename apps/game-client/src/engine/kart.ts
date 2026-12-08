@@ -340,7 +340,7 @@ export function createNameTag(nickname: string, color: number): THREE.Sprite {
   texture.colorSpace = THREE.SRGBColorSpace;
   const material = new THREE.SpriteMaterial({ map: texture, depthWrite: false, transparent: true });
   const sprite = new THREE.Sprite(material);
-  sprite.scale.set(4.6, 1.3, 1);
-  sprite.position.y = 3.4;
+  sprite.scale.set(2.7, 0.76, 1);
+  sprite.position.y = 2.75;
   return sprite;
 }

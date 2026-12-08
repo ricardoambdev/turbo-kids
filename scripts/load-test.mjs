@@ -5,7 +5,7 @@
  *   node scripts/load-test.mjs
  */
 import WebSocket from "ws";
-import { TRACK_SAMPLES, trackProgress } from "@turbo-kids/shared";
+import { getTrackData } from "@turbo-kids/shared";
 
 globalThis.WebSocket = WebSocket;
 const { Client } = await import("colyseus.js");
@@ -87,10 +87,11 @@ async function main() {
   console.log(`  ℹ️  fase: ${rooms[0].state.phase}`);
   if (rooms[0].state.phase !== "racing") throw new Error("A corrida não iniciou");
 
+  const track = getTrackData(rooms[0].state.trackId);
   const initial = new Map();
   for (const room of rooms) {
     const p = room.state.players.get(room.sessionId);
-    initial.set(room.sessionId, { x: p.x, z: p.z, s: trackProgress(p.x, p.z).s });
+    initial.set(room.sessionId, { x: p.x, z: p.z, s: track.progress(p.x, p.z).s });
   }
 
   const sequences = new Array(PLAYERS).fill(0);
@@ -99,10 +100,10 @@ async function main() {
       if (room.state.phase !== "racing") return;
       const p = room.state.players.get(room.sessionId);
       if (!p || p.finished) return;
-      const progress = trackProgress(p.x, p.z);
+      const progress = track.progress(p.x, p.z);
       // Cada piloto mantém uma faixa levemente diferente para reduzir colisões.
       const lane = ((index % 5) - 2) * 1.2;
-      const target = TRACK_SAMPLES[(progress.index + 15) % TRACK_SAMPLES.length];
+      const target = track.samples[(progress.index + 15) % track.samples.length];
       const tx = target.x + target.normalX * lane;
       const tz = target.z + target.normalZ * lane;
       const targetHeading = Math.atan2(tx - p.x, tz - p.z);
@@ -178,4 +179,5 @@ main().catch((error) => {
   console.error("\n❌ Teste de carga interrompido:", error);
   process.exit(1);
 });
+
 

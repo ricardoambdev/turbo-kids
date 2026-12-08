@@ -2,7 +2,7 @@ import type {
   CharacterInfo,
   VehicleInfo,
   ItemInfo,
-  TrackInfo,
+  AccessoryInfo,
   GraphicsQuality,
 } from "./types";
 
@@ -11,6 +11,7 @@ export const GAME_TAGLINE = "Corrida 3D multiplayer da escola";
 export const MAX_PLAYERS = 30;
 export const MIN_PLAYERS = 1;
 export const DEFAULT_LAPS = 3;
+export const MAX_LAPS = 15;
 export const DEFAULT_MAX_RACE_SECONDS = 240;
 export const DEFAULT_ROOM_CODE_LENGTH = 4;
 
@@ -29,8 +30,8 @@ export const KART = {
   coastDrag: 5.5,
   offRoadMaxSpeed: 14,
   offRoadDrag: 16,
-  steerRate: 2.15,
-  steerSpeedFactor: 0.55,
+  steerRate: 2.3,
+  steerSpeedFactor: 0.6,
   collisionRadius: 1.6,
   collisionBounce: 0.55,
   boostMultiplier: 1.55,
@@ -44,6 +45,11 @@ export const KART = {
   itemBoxRadius: 3.4,
   boostPadRadius: 3.2,
   boostPadDurationMs: 1400,
+  // Derrapagem: quanto menor a aderência, mais o kart desliza na curva.
+  driftGripLowSpeed: 11,
+  driftGripHighSpeed: 4.6,
+  driftScrub: 0.35,
+  driftMaxAngle: 0.7,
 };
 
 export const SCORE_TABLE = [100, 85, 75, 65, 60, 55, 50, 45, 40, 36, 33, 30, 28, 26, 24, 22, 20, 18, 16, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4];
@@ -74,13 +80,53 @@ export const ITEMS: ItemInfo[] = [
   { id: "star", name: "Estrela", emoji: "⭐", color: 0xffbe0b, description: "Pontuação extra", weight: 20 },
 ];
 
-export const TRACKS: TrackInfo[] = [
+/**
+ * Acessórios comprados na garagem (hall de entrada) com as moedas do perfil.
+ * O perfil fica no navegador do jogador (localStorage); o servidor apenas
+ * recebe a lista de IDs no momento da entrada e aplica os bônus na física.
+ */
+export const ACCESSORIES: AccessoryInfo[] = [
   {
-    id: "parque-turbo",
-    name: "Parque Turbo",
-    description: "Pista colorida com gramados, árvores, arquibancadas e curvas abertas.",
-    laps: DEFAULT_LAPS,
-    width: 18,
+    id: "engine",
+    name: "Motor Turbo",
+    emoji: "🔧",
+    description: "+5% de velocidade máxima",
+    price: 120,
+  },
+  {
+    id: "tires",
+    name: "Pneus de Corrida",
+    emoji: "🛞",
+    description: "+18% de resposta na direção",
+    price: 90,
+  },
+  {
+    id: "suspension",
+    name: "Suspensão Off-Road",
+    emoji: "🪛",
+    description: "Mais velocidade e controle fora da pista",
+    price: 80,
+  },
+  {
+    id: "magnet",
+    name: "Ímã de Bolso",
+    emoji: "🧲",
+    description: "Coleta moedas em um raio maior",
+    price: 100,
+  },
+  {
+    id: "startTurbo",
+    name: "Turbina de Largada",
+    emoji: "🚀",
+    description: "Começa cada corrida com 1,5 s de turbo",
+    price: 150,
+  },
+  {
+    id: "startShield",
+    name: "Escudo de Largada",
+    emoji: "🛡️",
+    description: "Começa cada corrida protegido por 4 s",
+    price: 130,
   },
 ];
 
@@ -123,6 +169,10 @@ export function vehicleById(id: string): VehicleInfo {
 
 export function itemById(id: string): ItemInfo {
   return ITEMS.find((i) => i.id === id) ?? ITEMS[0];
+}
+
+export function accessoryById(id: string): AccessoryInfo | undefined {
+  return ACCESSORIES.find((a) => a.id === id);
 }
 
 /** Sorteia um item respeitando os pesos definidos em ITEMS. */

@@ -45,8 +45,9 @@ const room = await client.joinById(roomId, {
 | Evento | Payload | Descrição |
 |---|---|---|
 | `input:update` | `{ sequence, forward, brake, steer }` | Comandos de direção. `steer` entre −1 e 1. |
-| `player:ready` | `{ ready: boolean }` | Marca/desmarca prontidão no lobby. |
-| `player:select` | `{ character, vehicle }` | Troca personagem/veículo no lobby. |
+| `player:ready` | `{ ready: boolean }` | Marca/desmarca prontidão no lobby (também no hall para a próxima). |
+| `player:select` | `{ character, vehicle }` | Troca personagem/veículo no lobby/hall. |
+| `player:loadout` | `{ accessories: AccessoryId[] }` | Atualiza os acessórios comprados na garagem. |
 | `item:use` | — | Usa o item atual. |
 | `challenge:answer` | `{ answer: 0..3 }` | Responde ao desafio ativo. |
 | `player:respawn` | — | Volta para a pista (recarga de 3 s). |
@@ -83,10 +84,11 @@ Regras de validação:
 | `race:countdown` | `{ seconds }` | A cada segundo da contagem |
 | `race:start` | `{ startedAt }` | Início da simulação |
 | `race:finish` | `{ playerId, nickname, place, finishTime, timeLabel }` | Um piloto cruza a linha final |
-| `race:end` | `{ results, reason, roomCode, roomName, finishedAt }` | Fim da corrida |
+| `race:end` | `{ results, reason, trackId, trackName, mode, trackIndex, trackCount, championship, finishedAt }` | Fim da corrida |
 | `race:paused` | `{}` | Professor pausou |
 | `race:resumed` | `{}` | Professor retomou |
-| `race:reset` | `{}` | Sala reiniciada |
+| `race:reset` | `{ championship?, nextTrack? }` | Sala/pista reiniciada |
+| `championship:next` | `{ trackId, trackName, round, totalRounds }` | Próxima pista preparada |
 | `race:collision` | `{ a, b, x, z }` | Colisão forte (efeitos/som) |
 | `room:player_joined` | `{ id, nickname, reconnected? }` | Entrada/reconexão |
 | `room:player_left` | `{ id, nickname, temporary }` | Saída/queda |
@@ -112,10 +114,12 @@ Regras de validação:
 
 | Evento | Payload | Quando |
 |---|---|---|
-| `challenge:started` | `{ id, category, question, alternatives, durationMs }` | Desafio aberto |
-| `challenge:result` | `{ correct, correctIndex, scoreGained }` | Resposta individual (somente para quem respondeu) |
-| `challenge:ended` | `{ id, correctIndex }` | Janela encerrada; revela a resposta |
+| `challenge:started` | `{ id, category, question, alternatives, attempt, durationMs }` | Desafio individual aberto |
+| `challenge:result` | `{ correct, correctIndex, scoreGained, attempt }` | Resultado individual (somente para quem respondeu) |
+| `challenge:cleared` | `{}` | Piloto acertou e voltou à pista |
 | `player:pong` | `{ t, serverTime }` | Resposta ao ping |
+
+> O desafio é **individual e bloqueante**: o kart daquele piloto fica parado até acertar. Ao errar, o servidor envia `challenge:result` com `correct:false` e depois um novo `challenge:started` (tentativa seguinte). Não há mensagem de "fim por tempo".
 
 > A classificação **não** usa uma mensagem separada: `place`, `lap`, `progress`, `score`, `coins` e `item` chegam no estado sincronizado. O telão detecta ultrapassagens comparando `place` entre patches.
 
@@ -127,21 +131,28 @@ Regras de validação:
 |---|---|---|
 | `roomCode` | string | Código de 4–8 caracteres |
 | `roomName` | string | Nome escolhido pelo professor |
-| `trackId` | string | `parque-turbo` |
+| `trackId` | string | Pista atual |
+| `trackName` | string | Nome da pista atual |
+| `mode` | string | `single` ou `championship` |
 | `phase` | string | `waiting`, `countdown`, `racing`, `paused`, `finished` |
 | `difficulty` | string | `facil`, `medio`, `dificil` |
-| `laps` | uint8 | 1–5 |
+| `laps` | uint8 | 1–15 |
 | `maxPlayers` | uint8 | 1–30 |
 | `countdown` | uint8 | Segundos restantes |
 | `raceTime` | number | Segundos desde a largada |
 | `maxRaceSeconds` | number | Limite configurado |
 | `spectators` | uint8 | Telas em modo espectador |
 | `locked` | boolean | Bloqueio de novas entradas |
+| `trackIndex` | uint8 | Rodada atual do campeonato |
+| `trackCount` | uint8 | Total de pistas do campeonato |
+| `championshipStarted` | boolean | Já há roster definido |
+| `championshipComplete` | boolean | Todas as pistas concluídas |
 | `challengesEnabled` | boolean | Desafios ligados/desligados |
 | `activeEvent` | string | ID do evento atual ou vazio |
 | `eventRemaining` | number | Segundos restantes do evento |
-| `challengeJson` | string | JSON do desafio ativo (perguntas + alternativas) |
-| `challengeRemaining` | number | Segundos restantes do desafio |
+| `challengeJson` | string | JSON do desafio mais recente (usado pelo telão) |
+| `challengeBlockedCount` | uint8 | Quantos pilotos estão parados respondendo |
+| `challengeActiveCount` | uint8 | Pilotos ativos na corrida |
 | `players` | MapSchema | Jogadores por `sessionId` |
 
 ### `PlayerState`
@@ -149,18 +160,28 @@ Regras de validação:
 | Campo | Tipo | Descrição |
 |---|---|---|
 | `nickname`, `character`, `vehicle` | string | Identidade visual |
+| `accessories` | string | IDs dos acessórios separados por vírgula |
 | `x`, `z` | number | Posição autoritativa |
-| `heading` | number | Rotação em Y (radianos) |
+| `heading` | number | Rotação do bico do kart (radianos) |
+| `moveHeading` | number | Direção real do movimento (derrapagem) |
 | `speed` | number | m/s |
+| `drift` | number | Ângulo de derrapagem |
 | `lap` | uint8 | Voltas concluídas |
 | `place` | uint8 | Colocação atual |
 | `progress` | number | Progresso contínuo na pista |
 | `finished`, `finishTime` | boolean/number | Chegada (ms) |
-| `score`, `coins` | uint16 | Pontuação e moedas |
+| `score`, `coins` | uint16 | Pontuação e moedas da corrida |
 | `item` | string | Item atual (`""` = nenhum) |
 | `boost`, `shield`, `magnet`, `star` | number | Segundos restantes de cada efeito |
 | `connected` | boolean | Estado da conexão |
 | `ready` | boolean | Prontidão no lobby |
+| `inRace` | boolean | Está participando da corrida atual |
+| `inChampionship` | boolean | Está inscrito no campeonato |
+| `challengeJson` | string | Desafio atual do jogador |
+| `challengeBlocked` | boolean | Kart parado até responder |
+| `challengeAttempts` | uint8 | Tentativa atual do desafio |
+| `championshipPoints` | uint32 | Pontos acumulados no campeonato |
+| `championshipRaces` | uint8 | Rodadas concluídas |
 | `challengesCorrect`, `itemsUsed` | uint8 | Estatísticas para conquistas |
 
 Exemplo de leitura no cliente:

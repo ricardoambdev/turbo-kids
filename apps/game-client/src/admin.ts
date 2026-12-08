@@ -1,6 +1,8 @@
 import "./styles/admin.css";
 import {
   CHALLENGE_CATEGORIES,
+  TRACKS,
+  getTrackInfo,
   type ChallengeQuestion,
   type MatchHistoryEntry,
   type RoomSummary,
@@ -21,6 +23,8 @@ interface RoomPlayer {
   speed: number;
   finished: boolean;
   ready: boolean;
+  inRace: boolean;
+  inChampionship: boolean;
   connected: boolean;
   item: string | null;
 }
@@ -280,6 +284,10 @@ function roomCard(room: RoomSummary, detailed: boolean): string {
   const phaseClass = room.phase;
   const players = roomPlayers.get(room.code) || [];
   const connected = players.filter((p) => p.connected).length;
+  const modeChip =
+    room.mode === "championship"
+      ? `<span class="room-mode-chip">🏆 Campeonato ${room.trackIndex}/${room.trackCount}</span>`
+      : '<span class="room-mode-chip single">Corrida única</span>';
 
   const action = (label: string, actionName: string, style = "") =>
     `<button data-room-action="${actionName}" data-code="${room.code}" class="${style}">${label}</button>`;
@@ -290,6 +298,9 @@ function roomCard(room: RoomSummary, detailed: boolean): string {
   if (room.phase === "paused") actions.push(action("▶ Retomar", "resume", "primary"));
   if (room.phase === "racing" || room.phase === "paused" || room.phase === "countdown") {
     actions.push(action("⏹ Encerrar", "end", "danger"));
+  }
+  if (room.phase === "finished" && room.mode === "championship" && !room.championshipComplete) {
+    actions.push(action("➡ Próxima pista", "next", "primary"));
   }
   if (room.phase !== "waiting") actions.push(action("↺ Reiniciar sala", "reset"));
   actions.push(action(room.locked ? "🔓 Desbloquear" : "🔒 Bloquear", room.locked ? "unlock" : "lock"));
@@ -306,7 +317,7 @@ function roomCard(room: RoomSummary, detailed: boolean): string {
             (p) => `<div class="room-player-row">
               <span class="emoji">${CHARACTER_EMOJI[p.character] || "🏎️"}</span>
               <span class="nick">${escapeHtml(p.nickname)}</span>
-              ${p.ready ? '<span class="self-ready">PRONTO</span>' : ""}
+              ${p.inRace ? '<span class="self-ready">NA PISTA</span>' : p.inChampionship ? '<span class="self-ready">CAMPEONATO</span>' : p.ready ? '<span class="self-ready">PRONTO</span>' : ""}
               <span class="score">${p.finished ? "FIM" : `V${p.lap + 1}`} • ${p.score} pts</span>
               <button class="kick" data-kick="${p.id}" data-code="${room.code}" title="Remover jogador">remover</button>
             </div>`,
@@ -319,10 +330,12 @@ function roomCard(room: RoomSummary, detailed: boolean): string {
     <div class="room-card-head">
       <span class="room-code">${room.code}</span>
       <span class="room-name">${escapeHtml(room.name)}</span>
+      ${modeChip}
       <span class="phase-pill ${phaseClass}">${PHASE_LABEL[room.phase] || room.phase}</span>
     </div>
     <div class="room-meta">
       <span>👥 ${room.players}/${room.maxPlayers} pilotos</span>
+      <span>🏁 ${escapeHtml(room.trackName || getTrackInfo(room.trackId).name)}</span>
       <span>🔁 ${room.laps} voltas</span>
       <span>🧠 ${room.challengesEnabled ? `desafios ${room.difficulty}` : "sem desafios"}</span>
       ${room.spectators ? `<span>📺 ${room.spectators} espectador(es)</span>` : ""}
@@ -416,7 +429,31 @@ function renderHistory(): void {
 
 /* ------------------------------- ações UI ------------------------------- */
 
+function initRoomForm(): void {
+  const trackSelect = $<HTMLSelectElement>("new-track");
+  trackSelect.innerHTML = TRACKS.map(
+    (track) => `<option value="${track.id}">${track.order}. ${track.name} (${track.difficulty})</option>`,
+  ).join("");
+
+  $("new-tracks").innerHTML = TRACKS.map(
+    (track) => `<label class="track-check">
+      <input type="checkbox" value="${track.id}" checked />
+      <span>${track.order}. ${track.name}</span>
+    </label>`,
+  ).join("");
+
+  const updateMode = () => {
+    const championship = $<HTMLSelectElement>("new-mode").value === "championship";
+    $("championship-tracks").classList.toggle("hidden", !championship);
+    $("single-track-row").classList.toggle("hidden", championship);
+  };
+  $("new-mode").addEventListener("change", updateMode);
+  updateMode();
+}
+
 function bindActions(): void {
+  initRoomForm();
+
   $("refresh-btn").addEventListener("click", () => {
     void refreshAll();
     if (activeTab === "questions") void loadQuestions();
@@ -438,18 +475,34 @@ function bindActions(): void {
   $("create-room-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const button = $<HTMLButtonElement>("create-room-btn");
+    const mode = $<HTMLSelectElement>("new-mode").value === "championship" ? "championship" : "single";
+    const trackIds = Array.from(
+      document.querySelectorAll<HTMLInputElement>("#new-tracks input:checked"),
+    ).map((input) => input.value);
+    if (mode === "championship" && trackIds.length === 0) {
+      showToast("Selecione pelo menos uma pista para o campeonato.", "error");
+      return;
+    }
     button.disabled = true;
     try {
       const created = await api.createRoom(token, {
         name: $<HTMLInputElement>("new-name").value || "Corrida Turbo Kids",
         code: $<HTMLInputElement>("new-code").value || undefined,
-        laps: Number($<HTMLSelectElement>("new-laps").value),
+        mode,
+        trackId: $<HTMLSelectElement>("new-track").value,
+        trackIds,
+        laps: Number($<HTMLInputElement>("new-laps").value),
         maxPlayers: Number($<HTMLInputElement>("new-players").value),
         maxRaceSeconds: Number($<HTMLInputElement>("new-max-time").value) * 60,
         difficulty: $<HTMLSelectElement>("new-difficulty").value,
         challengesEnabled: $<HTMLInputElement>("new-challenges").checked,
       });
-      showToast(`Sala ${created.code} criada! Informe o código aos alunos.`, "success");
+      showToast(
+        mode === "championship"
+          ? `Campeonato ${created.code} criado com ${trackIds.length} pistas!`
+          : `Sala ${created.code} criada! Informe o código aos alunos.`,
+        "success",
+      );
       $<HTMLInputElement>("new-name").value = "";
       $<HTMLInputElement>("new-code").value = "";
       await refreshAll();
@@ -540,6 +593,7 @@ async function runRoomAction(code: string, action: string): Promise<void> {
       pause: "Corrida pausada.",
       resume: "Corrida retomada.",
       end: "Corrida encerrada.",
+      next: "Próxima pista preparada.",
       reset: "Sala reiniciada.",
       lock: "Sala bloqueada.",
       unlock: "Sala liberada.",

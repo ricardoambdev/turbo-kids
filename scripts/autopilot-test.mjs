@@ -6,7 +6,7 @@
  *   node scripts/autopilot-test.mjs
  */
 import WebSocket from "ws";
-import { TRACK_SAMPLES, trackProgress } from "@turbo-kids/shared";
+import { getTrackData } from "@turbo-kids/shared";
 
 globalThis.WebSocket = WebSocket;
 const { Client } = await import("colyseus.js");
@@ -49,6 +49,8 @@ async function main() {
     body: JSON.stringify({ password: process.env.ADMIN_PASSWORD || "professor123" }),
   });
   const auth = { Authorization: `Bearer ${login.token}` };
+  const questionList = (await json("/api/questions", { headers: auth })).questions;
+  const correctByQuestion = new Map(questionList.map((q) => [q.question, q.correctAnswer]));
 
   await json("/api/rooms", {
     method: "POST",
@@ -70,6 +72,9 @@ async function main() {
     character: "fox",
     vehicle: "future",
   });
+  room.send("player:ready", { ready: true });
+  await sleep(350);
+  const track = getTrackData(room.state.trackId);
 
   const stats = {
     coins: 0,
@@ -97,7 +102,7 @@ async function main() {
   room.onMessage("challenge:result", () => {
     stats.challengeResults++;
   });
-  room.onMessage("challenge:ended", () => {});
+  room.onMessage("challenge:cleared", () => {});
   room.onMessage("race:finish", () => stats.finishes++);
   room.onMessage("race:end", (payload) => {
     stats.raceEnd = payload;
@@ -124,7 +129,7 @@ async function main() {
   await json(`/api/rooms/${CODE}/start`, { method: "POST", headers: auth });
 
   let startedAt = 0;
-  let lastChallengeAnswered = false;
+  const answeredChallenges = new Set();
   let sequence = 0;
   let maxLap = 0;
   let lastItem = "";
@@ -137,30 +142,40 @@ async function main() {
     startedAt ||= Date.now();
     maxLap = Math.max(maxLap, player.lap);
 
-    const progress = trackProgress(player.x, player.z);
-    const target = TRACK_SAMPLES[(progress.index + 14) % TRACK_SAMPLES.length];
-    const targetX = target.x + target.normalX * 0;
-    const targetZ = target.z + target.normalZ * 0;
-    const targetHeading = Math.atan2(targetX - player.x, targetZ - player.z);
-    const steer = Math.max(-1, Math.min(1, normalizeAngle(targetHeading - player.heading) * 2.4));
+    if (player.challengeBlocked) {
+      if (player.challengeJson) {
+        const challenge = JSON.parse(player.challengeJson);
+        if (!answeredChallenges.has(challenge.id)) {
+          answeredChallenges.add(challenge.id);
+          const correct = correctByQuestion.get(challenge.question);
+          const answer = typeof correct === "number" ? correct : 0;
+          room.send("challenge:answer", { answer });
+        }
+      }
+      return;
+    }
+
+    const progress = track.progress(player.x, player.z);
+    const target = track.samples[(progress.index + 18) % track.samples.length];
+    const targetHeading = Math.atan2(target.x - player.x, target.z - player.z);
+    const steer = Math.max(-1, Math.min(1, normalizeAngle(targetHeading - player.heading) * 2.8));
+    const tightTurn = Math.abs(steer) > 0.88;
 
     sequence++;
-    room.send("input:update", { sequence, forward: true, brake: false, steer });
+    room.send("input:update", {
+      sequence,
+      forward: !tightTurn,
+      brake: tightTurn,
+      steer,
+    });
 
     if (player.item && player.item !== lastItem) {
       lastItem = player.item;
       room.send("item:use", {});
     }
-
-    if (room.state.challengeJson && !lastChallengeAnswered) {
-      const challenge = JSON.parse(room.state.challengeJson);
-      lastChallengeAnswered = challenge.id;
-      setTimeout(() => room.send("challenge:answer", { answer: 1 }), 1200 + Math.random() * 1500);
-    }
-    if (!room.state.challengeJson) lastChallengeAnswered = false;
   }, 45);
 
-  const deadline = Date.now() + 80000;
+  const deadline = Date.now() + 100000;
   while (!stats.raceEnd && Date.now() < deadline) {
     await sleep(400);
     const player = room.state.players?.get(room.sessionId);

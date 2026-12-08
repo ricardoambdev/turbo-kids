@@ -1,36 +1,36 @@
 import { Client, Room, ServerError } from "@colyseus/core";
 import {
-  BOOST_PADS,
-  CHALLENGE_DURATION_MS,
+  ACCESSORIES,
   CHALLENGE_INTERVAL_MS,
   CHALLENGE_SCORE,
-  CHECKPOINT_COUNT,
-  COINS,
   COIN_SCORE,
   COUNTDOWN_SECONDS,
   DEFAULT_LAPS,
   DEFAULT_MAX_RACE_SECONDS,
-  ITEM_BOXES,
+  DEFAULT_TRACK_ID,
   KART,
+  MAX_LAPS,
   SCORE_TABLE,
   SPECIAL_EVENT_INTERVAL_MS,
   SPECIAL_EVENTS,
-  TRACK_LENGTH,
-  TRACK_SAMPLES,
-  TRACK_SAMPLES_COUNT,
+  TRACKS,
   clamp,
   formatTime,
-  gridStartPositions,
-  nearestTrackIndex,
+  getTrackData,
+  getTrackInfo,
   pickRandomItem,
-  trackPointAtDistance,
+  type AccessoryId,
+  type ChampionshipPayload,
+  type ChampionshipStanding,
   type CharacterId,
   type Difficulty,
   type ItemType,
   type RaceResult,
   type RoomConfig,
+  type RoomMode,
   type RoomSummary,
   type SpecialEventName,
+  type TrackData,
   type VehicleId,
 } from "@turbo-kids/shared";
 import { PlayerState, RoomState } from "./state";
@@ -49,10 +49,13 @@ interface Kart {
   nickname: string;
   character: CharacterId;
   vehicle: VehicleId;
+  accessories: Set<AccessoryId>;
   x: number;
   z: number;
   heading: number;
+  moveHeading: number;
   speed: number;
+  drift: number;
   input: KartInput;
   lastSequence: number;
   inputWindowStart: number;
@@ -78,22 +81,30 @@ interface Kart {
   magnetUntil: number;
   starUntil: number;
   ready: boolean;
+  inRace: boolean;
+  inChampionship: boolean;
   connected: boolean;
   disconnectedAt: number;
   offRoadTime: number;
   respawnCooldownUntil: number;
   lastPadUse: number[];
   achievements: string[];
+  challenge: ActiveChallenge | null;
+  challengeBlocked: boolean;
+  challengeAttempts: number;
+  challengeNextAt: number;
+  lastChallengeId: string;
+  championshipPoints: number;
+  championshipRaces: number;
 }
 
 interface ActiveChallenge {
   id: string;
   correctAnswer: number;
-  endsAt: number;
-  answered: Set<string>;
   alternatives: string[];
   question: string;
   category: string;
+  attempt: number;
 }
 
 interface ActiveEvent {
@@ -130,20 +141,35 @@ function sanitizeConfig(options: Partial<RoomConfig>): RoomConfig {
   const difficulty: Difficulty = ["facil", "medio", "dificil"].includes(String(options.difficulty))
     ? (options.difficulty as Difficulty)
     : "facil";
+  const validTracks = new Set(TRACKS.map((track) => track.id));
+  const requestedTracks = Array.isArray(options.trackIds)
+    ? options.trackIds.filter((id) => validTracks.has(String(id)))
+    : [];
+  const mode: RoomMode = options.mode === "championship" ? "championship" : "single";
+  let trackIds = Array.from(new Set(requestedTracks.map(String)));
+  if (mode === "championship") {
+    if (trackIds.length === 0) trackIds = TRACKS.map((track) => track.id);
+  } else {
+    const single = validTracks.has(String(options.trackId)) ? String(options.trackId) : DEFAULT_TRACK_ID;
+    trackIds = [single];
+  }
   return {
     name: String(options.name || "Corrida Turbo Kids").slice(0, 40),
     code: String(options.code || randomCode()).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8),
     maxPlayers: clamp(Math.round(Number(options.maxPlayers) || 30), 1, 30),
-    laps: clamp(Math.round(Number(options.laps) || DEFAULT_LAPS), 1, 5),
-    trackId: String(options.trackId || "parque-turbo"),
+    laps: clamp(Math.round(Number(options.laps) || DEFAULT_LAPS), 1, MAX_LAPS),
+    trackId: trackIds[0],
+    trackIds,
+    mode,
     challengesEnabled: options.challengesEnabled !== false,
     difficulty,
-    maxRaceSeconds: clamp(Math.round(Number(options.maxRaceSeconds) || DEFAULT_MAX_RACE_SECONDS), 60, 900),
+    maxRaceSeconds: clamp(Math.round(Number(options.maxRaceSeconds) || DEFAULT_MAX_RACE_SECONDS), 60, 3600),
   };
 }
 
 export class RaceRoom extends Room<RoomState> implements ManagedRoom {
   private config!: RoomConfig;
+  private track!: TrackData;
   private karts = new Map<string, Kart>();
   private spectators = new Set<string>();
   private createdAt = Date.now();
@@ -153,19 +179,22 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
   private pausedAt = 0;
   private nextChallengeAt = 0;
   private nextEventAt = 0;
-  private activeChallenge: ActiveChallenge | null = null;
   private activeEvent: ActiveEvent | null = null;
   private lastStarScoreAt = 0;
   private lastCoinRainAt = 0;
   private lastPlaceBroadcast = 0;
 
-  private coinActive = new Uint8Array(COINS.length);
-  private coinRespawnAt = new Float64Array(COINS.length);
-  private boxReadyAt = new Float64Array(ITEM_BOXES.length);
+  private coinActive = new Uint8Array(0);
+  private coinRespawnAt = new Float64Array(0);
+  private boxReadyAt = new Float64Array(0);
   private cleanupToken = 0;
+  private trackIndex = 1;
+  private championshipRoster = new Set<string>();
+  private championshipComplete = false;
 
   onCreate(options: Partial<RoomConfig> & { code?: string }): void {
     this.config = sanitizeConfig(options);
+    this.track = getTrackData(this.config.trackId);
     this.maxClients = this.config.maxPlayers + 40; // jogadores + espectadores
     // O controle de limpeza é feito pela própria sala para que uma sala
     // criada pelo professor não desapareça antes dos alunos entrarem.
@@ -175,6 +204,11 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
     this.state.roomCode = this.config.code;
     this.state.roomName = this.config.name;
     this.state.trackId = this.config.trackId;
+    this.state.trackName = this.track.info.name;
+    this.state.mode = this.config.mode;
+    this.state.trackIndex = 1;
+    this.state.trackCount = this.config.trackIds.length;
+    this.state.championshipComplete = false;
     this.state.laps = this.config.laps;
     this.state.maxPlayers = this.config.maxPlayers;
     this.state.challengesEnabled = this.config.challengesEnabled;
@@ -189,6 +223,7 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
     this.onMessage("challenge:answer", (client, payload) => this.handleChallengeAnswer(client, payload));
     this.onMessage("player:ready", (client, payload) => this.handleReady(client, payload));
     this.onMessage("player:select", (client, payload) => this.handleSelect(client, payload));
+    this.onMessage("player:loadout", (client, payload) => this.handleLoadout(client, payload));
     this.onMessage("player:respawn", (client) => this.handleRespawnRequest(client));
     this.onMessage("player:ping", (client, payload) => {
       client.send("player:pong", { t: payload?.t ?? Date.now(), serverTime: Date.now() });
@@ -227,6 +262,7 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
     nickname?: string;
     character?: string;
     vehicle?: string;
+    accessories?: string[];
     spectator?: boolean;
   } = {}): void {
     this.cleanupToken++;
@@ -245,24 +281,29 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
     const vehicle = (["sport", "buggy", "turbo", "future"].includes(String(options.vehicle))
       ? options.vehicle
       : "sport") as VehicleId;
+    const accessories = this.parseAccessories(options.accessories);
 
     const player = new PlayerState();
     player.nickname = nickname;
     player.character = character;
     player.vehicle = vehicle;
+    player.accessories = Array.from(accessories).join(",");
     player.connected = true;
     player.ready = false;
 
-    const slot = gridStartPositions(this.state.players.size + 1)[this.state.players.size];
+    const slot = this.track.gridSlots(this.state.players.size + 1)[this.state.players.size];
     const kart: Kart = {
       sessionId: client.sessionId,
       nickname,
       character,
       vehicle,
+      accessories,
       x: slot.x,
       z: slot.z,
       heading: slot.heading,
+      moveHeading: slot.heading,
       speed: 0,
+      drift: 0,
       input: { forward: false, brake: false, steer: 0, sequence: 0 },
       lastSequence: -1,
       inputWindowStart: 0,
@@ -288,23 +329,43 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
       magnetUntil: 0,
       starUntil: 0,
       ready: false,
+      inRace: false,
+      inChampionship: false,
       connected: true,
       disconnectedAt: 0,
       offRoadTime: 0,
       respawnCooldownUntil: 0,
-      lastPadUse: BOOST_PADS.map(() => 0),
+      lastPadUse: this.track.boostPads.map(() => 0),
       achievements: [],
+      challenge: null,
+      challengeBlocked: false,
+      challengeAttempts: 0,
+      challengeNextAt: 0,
+      lastChallengeId: "",
+      championshipPoints: 0,
+      championshipRaces: 0,
     };
 
     player.x = kart.x;
     player.z = kart.z;
     player.heading = kart.heading;
+    player.moveHeading = kart.moveHeading;
     this.karts.set(client.sessionId, kart);
     this.state.players.set(client.sessionId, player);
 
     client.send("world:sync", this.worldSyncPayload());
     this.broadcast("room:player_joined", { nickname, id: client.sessionId });
     console.log(`[sala ${this.config.code}] jogador entrou: ${nickname} (${client.sessionId})`);
+  }
+
+  private parseAccessories(value: unknown): Set<AccessoryId> {
+    const valid = new Set(ACCESSORIES.map((item) => item.id));
+    const source = Array.isArray(value) ? value : [];
+    const result = new Set<AccessoryId>();
+    for (const id of source.slice(0, 12)) {
+      if (valid.has(id as AccessoryId)) result.add(id as AccessoryId);
+    }
+    return result;
   }
 
   async onLeave(client: Client, consented?: boolean): Promise<void> {
@@ -360,6 +421,11 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
       phase: this.state.phase as RoomSummary["phase"],
       laps: this.state.laps,
       trackId: this.state.trackId,
+      trackName: this.track.info.name,
+      trackIndex: this.state.trackIndex,
+      trackCount: this.state.trackCount,
+      mode: this.config.mode,
+      championshipComplete: this.championshipComplete,
       challengesEnabled: this.state.challengesEnabled,
       difficulty: this.state.difficulty as Difficulty,
       locked: this.state.locked,
@@ -374,6 +440,7 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
       nickname: p.nickname,
       character: p.character,
       vehicle: p.vehicle,
+      accessories: p.accessories,
       lap: p.lap,
       place: p.place,
       score: p.score,
@@ -381,17 +448,57 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
       speed: Math.round(p.speed * 10) / 10,
       finished: p.finished,
       ready: p.ready,
+      inRace: p.inRace,
       connected: p.connected,
       item: p.item || null,
+      inChampionship: p.inChampionship,
+      challengeBlocked: p.challengeBlocked,
+      championshipPoints: p.championshipPoints,
+      championshipRaces: p.championshipRaces,
     }));
   }
 
   startRace(): { ok: boolean; message?: string } {
-    if (this.state.phase === "racing" || this.state.phase === "countdown") {
+    if (this.state.phase === "racing" || this.state.phase === "countdown" || this.state.phase === "paused") {
       return { ok: false, message: "A corrida já está em andamento." };
     }
+    if (this.state.phase === "finished") {
+      return this.config.mode === "championship"
+        ? { ok: false, message: this.championshipComplete ? "O campeonato terminou. Reinicie a sala." : "Clique em Próxima pista para preparar a próxima corrida." }
+        : { ok: false, message: "Reinicie a sala para uma nova corrida." };
+    }
     if (this.state.players.size < 1) return { ok: false, message: "Nenhum jogador na sala." };
-    this.beginRace();
+
+    const firstChampionshipRound = this.config.mode === "championship" && this.championshipRoster.size === 0;
+    let participants: Kart[];
+    if (this.config.mode === "championship" && this.championshipRoster.size > 0) {
+      participants = Array.from(this.karts.values()).filter(
+        (kart) => this.championshipRoster.has(kart.sessionId) && kart.connected,
+      );
+    } else {
+      participants = Array.from(this.karts.values()).filter((kart) => kart.ready && kart.connected);
+    }
+
+    if (participants.length === 0) {
+      return {
+        ok: false,
+        message:
+          this.config.mode === "championship" && this.championshipRoster.size > 0
+            ? "Nenhum participante do campeonato está conectado."
+            : "Nenhum jogador marcou PRONTO. Os jogadores que não clicaram em PRONTO ficam no hall.",
+      };
+    }
+
+    if (firstChampionshipRound) {
+      this.championshipRoster = new Set(participants.map((kart) => kart.sessionId));
+      this.state.championshipStarted = true;
+      for (const kart of participants) {
+        kart.inChampionship = true;
+        const player = this.state.players.get(kart.sessionId);
+        if (player) player.inChampionship = true;
+      }
+    }
+    this.beginRace(participants);
     return { ok: true };
   }
 
@@ -412,8 +519,8 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
       kart.magnetUntil += delta;
       kart.starUntil += delta;
       kart.respawnCooldownUntil += delta;
+      if (kart.challengeNextAt > 0) kart.challengeNextAt += delta;
     }
-    if (this.activeChallenge) this.activeChallenge.endsAt += delta;
     if (this.activeEvent) this.activeEvent.endsAt += delta;
     this.nextChallengeAt += delta;
     this.nextEventAt += delta;
@@ -435,17 +542,79 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
     this.state.phase = "waiting";
     this.state.countdown = 0;
     this.state.raceTime = 0;
-    this.activeChallenge = null;
     this.activeEvent = null;
     this.state.challengeJson = "";
-    this.state.challengeRemaining = 0;
+    this.state.challengeBlockedCount = 0;
+    this.state.challengeActiveCount = 0;
     this.state.activeEvent = "";
     this.state.eventRemaining = 0;
     this.nextChallengeAt = 0;
     this.nextEventAt = 0;
+    this.championshipRoster.clear();
+    this.championshipComplete = false;
+    this.state.championshipStarted = false;
+    this.state.championshipComplete = false;
+    for (const kart of this.karts.values()) {
+      kart.championshipPoints = 0;
+      kart.championshipRaces = 0;
+      kart.inChampionship = false;
+      const player = this.state.players.get(kart.sessionId);
+      if (player) {
+        player.championshipPoints = 0;
+        player.championshipRaces = 0;
+        player.inChampionship = false;
+      }
+    }
+    if (this.config.mode === "championship") {
+      this.trackIndex = 1;
+      this.setTrack(this.config.trackIds[0]);
+    }
     this.resetWorld();
     this.resetKarts();
-    this.broadcast("race:reset", {});
+    this.clearAllChallenges();
+    this.broadcast("race:reset", { championship: this.config.mode === "championship" });
+    return { ok: true };
+  }
+
+  nextRace(): { ok: boolean; message?: string } {
+    if (this.config.mode !== "championship") {
+      return { ok: false, message: "Esta sala não é um campeonato." };
+    }
+    if (this.state.phase !== "finished") {
+      return { ok: false, message: "Encerre a corrida atual antes de preparar a próxima pista." };
+    }
+    if (this.championshipComplete) {
+      return { ok: false, message: "O campeonato já terminou. Reinicie a sala para começar outro." };
+    }
+    if (this.trackIndex >= this.config.trackIds.length) {
+      this.championshipComplete = true;
+      this.state.championshipComplete = true;
+      return { ok: false, message: "Todas as pistas do campeonato foram concluídas." };
+    }
+    this.trackIndex++;
+    this.setTrack(this.config.trackIds[this.trackIndex - 1]);
+    this.state.phase = "waiting";
+    this.state.countdown = 0;
+    this.state.raceTime = 0;
+    this.state.championshipComplete = false;
+    this.nextChallengeAt = 0;
+    this.nextEventAt = 0;
+    this.activeEvent = null;
+    this.state.activeEvent = "";
+    this.state.eventRemaining = 0;
+    this.clearAllChallenges();
+    this.resetWorld();
+    this.resetKarts();
+    this.broadcast("race:reset", {
+      championship: true,
+      nextTrack: { id: this.track.info.id, name: this.track.info.name },
+    });
+    this.broadcast("championship:next", {
+      trackId: this.track.info.id,
+      trackName: this.track.info.name,
+      round: this.trackIndex,
+      totalRounds: this.config.trackIds.length,
+    });
     return { ok: true };
   }
 
@@ -478,7 +647,7 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
 
   private handleInput(client: Client, payload: unknown): void {
     const kart = this.karts.get(client.sessionId);
-    if (!kart || this.state.phase !== "racing") return;
+    if (!kart || !kart.inRace || kart.challengeBlocked || this.state.phase !== "racing") return;
     if (!payload || typeof payload !== "object") return;
     const data = payload as Record<string, unknown>;
 
@@ -502,7 +671,7 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
 
   private handleUseItem(client: Client): void {
     const kart = this.karts.get(client.sessionId);
-    if (!kart || !kart.item || this.state.phase !== "racing" || kart.finished) return;
+    if (!kart || !kart.inRace || kart.challengeBlocked || !kart.item || this.state.phase !== "racing" || kart.finished) return;
     const item = kart.item;
     kart.item = null;
     kart.itemsUsed++;
@@ -539,7 +708,8 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
   private handleReady(client: Client, payload: unknown): void {
     const kart = this.karts.get(client.sessionId);
     if (!kart) return;
-    if (this.state.phase !== "waiting" && this.state.phase !== "countdown") return;
+    const inHall = !kart.inRace && this.state.phase !== "waiting";
+    if (this.state.phase !== "waiting" && this.state.phase !== "countdown" && !inHall) return;
     const ready = (payload as { ready?: boolean })?.ready !== false;
     kart.ready = ready;
     const player = this.state.players.get(client.sessionId);
@@ -549,7 +719,11 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
   private handleSelect(client: Client, payload: unknown): void {
     const kart = this.karts.get(client.sessionId);
     if (!kart) return;
-    if (this.state.phase !== "waiting" && this.state.phase !== "countdown") return;
+    const canChange =
+      this.state.phase === "waiting" ||
+      this.state.phase === "countdown" ||
+      (!kart.inRace && (this.state.phase === "racing" || this.state.phase === "paused" || this.state.phase === "finished"));
+    if (!canChange) return;
     const data = payload as Record<string, unknown>;
     const character = String(data?.character ?? "");
     const vehicle = String(data?.vehicle ?? "");
@@ -566,29 +740,65 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
     }
   }
 
+  private handleLoadout(client: Client, payload: unknown): void {
+    const kart = this.karts.get(client.sessionId);
+    if (!kart) return;
+    if (kart.inRace) return;
+    kart.accessories = this.parseAccessories((payload as { accessories?: string[] })?.accessories);
+    const player = this.state.players.get(client.sessionId);
+    if (player) player.accessories = Array.from(kart.accessories).join(",");
+  }
+
   private handleChallengeAnswer(client: Client, payload: unknown): void {
     const kart = this.karts.get(client.sessionId);
-    if (!kart || !this.activeChallenge || this.state.phase !== "racing") return;
-    if (this.activeChallenge.answered.has(client.sessionId)) return;
+    if (!kart || !kart.inRace || !kart.challengeBlocked || !kart.challenge || this.state.phase !== "racing") return;
     const index = Number((payload as { answer?: number })?.answer);
     if (!Number.isInteger(index) || index < 0 || index > 3) return;
 
-    this.activeChallenge.answered.add(client.sessionId);
-    const correct = index === this.activeChallenge.correctAnswer;
+    const challenge = kart.challenge;
+    const correct = index === challenge.correctAnswer;
+    const now = this.clock.currentTime;
+
     if (correct) {
       kart.score += CHALLENGE_SCORE;
       kart.challengesCorrect++;
-      kart.boostUntil = Math.max(kart.boostUntil, this.clock.currentTime + 1800);
+      kart.boostUntil = Math.max(kart.boostUntil, now + 1800);
+      kart.challenge = null;
+      kart.challengeBlocked = false;
+      kart.challengeAttempts = 0;
+      kart.challengeNextAt = 0;
+      const player = this.state.players.get(kart.sessionId);
+      if (player) {
+        player.challengeJson = "";
+        player.challengeBlocked = false;
+        player.challengeAttempts = 0;
+      }
+      client.send("challenge:result", {
+        correct: true,
+        correctIndex: index,
+        scoreGained: CHALLENGE_SCORE,
+        attempt: challenge.attempt,
+      });
+      client.send("challenge:cleared", {});
+    } else {
+      kart.challengeAttempts++;
+      kart.challenge = null;
+      kart.challengeBlocked = true;
+      kart.challengeNextAt = now + 1400;
+      const player = this.state.players.get(kart.sessionId);
+      if (player) {
+        player.challengeJson = "";
+        player.challengeBlocked = true;
+        player.challengeAttempts = kart.challengeAttempts;
+      }
+      client.send("challenge:result", {
+        correct: false,
+        correctIndex: challenge.correctAnswer,
+        scoreGained: 0,
+        attempt: challenge.attempt,
+      });
     }
-    client.send("challenge:result", {
-      correct,
-      correctIndex: correct ? index : -1,
-      scoreGained: correct ? CHALLENGE_SCORE : 0,
-    });
-
-    if (this.activeChallenge.answered.size >= this.karts.size) {
-      this.finishChallenge();
-    }
+    this.updateChallengeCounts();
   }
 
   private handleRespawnRequest(client: Client): void {
@@ -623,15 +833,23 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
     this.state.raceTime += dt;
 
     this.updateEvent(now);
-    this.updateChallenge(now);
+    this.updateChallenges(now);
     this.updateWorldRespawns(now);
 
     for (const kart of this.karts.values()) {
-      if (!kart.connected) continue;
+      if (!kart.inRace || !kart.connected) continue;
+      if (kart.challengeBlocked) {
+        if (!kart.challenge && now >= kart.challengeNextAt) {
+          this.issueChallenge(kart);
+        }
+        kart.speed = 0;
+        kart.drift = 0;
+        continue;
+      }
       if (kart.finished) {
         kart.speed = Math.max(0, kart.speed - 22 * dt);
-        kart.x += Math.sin(kart.heading) * kart.speed * dt;
-        kart.z += Math.cos(kart.heading) * kart.speed * dt;
+        kart.x += Math.sin(kart.moveHeading) * kart.speed * dt;
+        kart.z += Math.cos(kart.moveHeading) * kart.speed * dt;
         continue;
       }
       this.updateKart(kart, dt, now);
@@ -644,13 +862,13 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
     if (this.activeEvent?.id === "chuva_estrelas" && now - this.lastStarScoreAt > 1500) {
       this.lastStarScoreAt = now;
       for (const kart of this.karts.values()) {
-        if (kart.connected && !kart.finished) kart.score += 3;
+        if (kart.inRace && kart.connected && !kart.finished) kart.score += 3;
       }
     }
     if (this.activeEvent?.id === "chuva_moedas" && now - this.lastCoinRainAt > 2000) {
       this.lastCoinRainAt = now;
       for (const kart of this.karts.values()) {
-        if (kart.connected && !kart.finished) {
+        if (kart.inRace && kart.connected && !kart.finished) {
           kart.coins++;
           kart.score += COIN_SCORE;
         }
@@ -663,9 +881,10 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
       return;
     }
 
+    const raceKarts = Array.from(this.karts.values()).filter((k) => k.inRace);
     const allFinished =
-      this.karts.size > 0 &&
-      Array.from(this.karts.values()).every((k) => k.connected && k.finished);
+      raceKarts.length > 0 &&
+      raceKarts.every((k) => k.connected && k.finished);
     if (allFinished) {
       this.clock.setTimeout(() => {
         if (this.state.phase === "racing") this.finishRace("todos");
@@ -681,7 +900,14 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
     const superEvent = this.activeEvent?.id === "superaceleracao";
     const slippery = this.activeEvent?.id === "pista_escorregadia";
 
-    let maxSpeed = KART.maxSpeed * (boostActive ? (kart.usedItems.has("rocket") ? KART.rocketMultiplier : KART.boostMultiplier) : 1);
+    const speedAccessory = kart.accessories.has("engine") ? 1.05 : 1;
+    const steeringAccessory = kart.accessories.has("tires") ? 1.18 : 1;
+    const offRoadMaxSpeed = kart.accessories.has("suspension") ? 18 : KART.offRoadMaxSpeed;
+
+    let maxSpeed =
+      KART.maxSpeed *
+      speedAccessory *
+      (boostActive ? (kart.usedItems.has("rocket") ? KART.rocketMultiplier : KART.boostMultiplier) : 1);
     if (superEvent) maxSpeed *= 1.25;
     let acceleration = KART.acceleration * (boostActive ? 1.8 : 1);
 
@@ -689,14 +915,14 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
     const offRoad = Math.abs(pos.lateral) > pos.width / 2 + 1;
     if (offRoad) {
       kart.offRoadTime += dt;
-      maxSpeed = Math.min(maxSpeed, KART.offRoadMaxSpeed);
-      if (kart.speed > KART.offRoadMaxSpeed) {
-        kart.speed = Math.max(KART.offRoadMaxSpeed, kart.speed - KART.offRoadDrag * dt);
+      maxSpeed = Math.min(maxSpeed, offRoadMaxSpeed);
+      if (kart.speed > offRoadMaxSpeed) {
+        kart.speed = Math.max(offRoadMaxSpeed, kart.speed - KART.offRoadDrag * dt);
       }
       // Assistência suave: longe da pista e sem comando de direção, o kart
       // reaponta para o sentido da pista. Ajuda as crianças a voltarem ao traçado.
       if (Math.abs(kart.input.steer) < 0.05 && kart.speed > 1) {
-        const targetHeading = TRACK_SAMPLES[pos.index].heading;
+        const targetHeading = this.track.samples[pos.index].heading;
         let diff = targetHeading - kart.heading;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
@@ -721,16 +947,34 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
     kart.speed = clamp(kart.speed, KART.reverseSpeed, maxSpeed);
 
     const speedRatio = clamp(Math.abs(kart.speed) / 14, 0.25, 1);
-    const grip = slippery ? 0.52 : 1;
+    const steeringGrip = slippery ? 0.55 : 1;
     const direction = kart.speed < 0 ? -1 : 1;
-    const steerPower = KART.steerRate * KART.steerSpeedFactor * speedRatio * grip * direction;
+    const steerPower = KART.steerRate * KART.steerSpeedFactor * steeringAccessory * speedRatio * steeringGrip * direction;
     kart.heading += steer * steerPower * dt;
 
-    kart.x += Math.sin(kart.heading) * kart.speed * dt;
-    kart.z += Math.cos(kart.heading) * kart.speed * dt;
+    // Derrapagem: a direção do movimento persegue o bico do kart com atraso.
+    // Quanto maior a velocidade e mais fechada a curva, maior o deslize.
+    const driftGrip = slippery
+      ? 2.1
+      : KART.driftGripLowSpeed - (KART.driftGripLowSpeed - KART.driftGripHighSpeed) * speedRatio;
+    let driftDiff = kart.heading - kart.moveHeading;
+    while (driftDiff > Math.PI) driftDiff -= Math.PI * 2;
+    while (driftDiff < -Math.PI) driftDiff += Math.PI * 2;
+    driftDiff = clamp(driftDiff, -KART.driftMaxAngle, KART.driftMaxAngle);
+    const gripBlend = 1 - Math.exp(-driftGrip * dt);
+    kart.moveHeading += driftDiff * gripBlend;
+    kart.drift = driftDiff;
+
+    // Perder aderência custa um pouco de velocidade.
+    if (Math.abs(driftDiff) > 0.08) {
+      kart.speed *= Math.max(0.55, 1 - KART.driftScrub * Math.abs(driftDiff) * dt);
+    }
+
+    kart.x += Math.sin(kart.moveHeading) * kart.speed * dt;
+    kart.z += Math.cos(kart.moveHeading) * kart.speed * dt;
 
     // Fora dos limites do mundo ou muito tempo fora da pista: resgata o kart.
-    if (kart.offRoadTime > 4 || Math.abs(kart.x) > 400 || Math.abs(kart.z) > 400) {
+    if (kart.offRoadTime > 4 || Math.abs(kart.x) > 420 || Math.abs(kart.z) > 420) {
       this.respawnKart(kart);
       return;
     }
@@ -744,30 +988,32 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
 
   private trackPosition(kart: Kart): { index: number; s: number; lateral: number; width: number } {
     const result = this.trackCache(kart);
-    return { ...result, width: TRACK_SAMPLES[result.index].width };
+    return { ...result, width: this.track.samples[result.index].width };
   }
 
   private trackCache(kart: Kart): { index: number; s: number; lateral: number } {
-    const index = nearestTrackIndex(kart.x, kart.z, kart.lastIndex);
-    const sample = TRACK_SAMPLES[index];
+    const index = this.track.nearestIndex(kart.x, kart.z, kart.lastIndex);
+    const sample = this.track.samples[index];
     const dx = kart.x - sample.x;
     const dz = kart.z - sample.z;
     const along = dx * sample.tangentX + dz * sample.tangentZ;
     const lateral = dx * sample.normalX + dz * sample.normalZ;
-    const s = (sample.s + along + TRACK_LENGTH) % TRACK_LENGTH;
+    const s = (sample.s + along + this.track.length) % this.track.length;
     return { index, s, lateral };
   }
 
   private updateTrackProgress(kart: Kart, index: number, s: number, _lateral: number): void {
     const prevS = kart.lastS;
-    const slot = Math.floor((index / TRACK_SAMPLES_COUNT) * CHECKPOINT_COUNT);
+    const checkpointCount = this.track.checkpoints.length;
+    const sampleCount = this.track.samples.length;
+    const slot = Math.floor((index / sampleCount) * checkpointCount);
     kart.checkpointMask |= 1 << slot;
     kart.checkpointCount = popcount(kart.checkpointMask);
 
     let lapCompleted = false;
-    if (prevS > TRACK_LENGTH * 0.7 && s < TRACK_LENGTH * 0.3) {
+    if (prevS > this.track.length * 0.7 && s < this.track.length * 0.3) {
       lapCompleted = true;
-    } else if (prevS < TRACK_LENGTH * 0.3 && s > TRACK_LENGTH * 0.7) {
+    } else if (prevS < this.track.length * 0.3 && s > this.track.length * 0.7) {
       kart.lap = Math.max(0, kart.lap - 1);
       kart.checkpointMask = 0;
       kart.checkpointCount = 0;
@@ -790,16 +1036,17 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
       }
     }
 
-    kart.progress = kart.lap * TRACK_LENGTH + s;
+    kart.progress = kart.lap * this.track.length + s;
   }
 
   private finishKart(kart: Kart): void {
     if (kart.finished) return;
-    const finishedCount = Array.from(this.karts.values()).filter((k) => k.finished).length;
+    const finishedCount = Array.from(this.karts.values()).filter((k) => k.inRace && k.finished).length;
     kart.finished = true;
     kart.finishTime = this.state.raceTime * 1000;
     kart.finishPlace = finishedCount + 1;
     kart.speed = 0;
+    kart.drift = 0;
     const player = this.state.players.get(kart.sessionId);
     if (player) {
       player.finished = true;
@@ -815,11 +1062,13 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
   }
 
   private respawnKart(kart: Kart): void {
-    const sample = trackPointAtDistance(kart.lastS);
+    const sample = this.track.pointAtDistance(kart.lastS);
     kart.x = sample.x;
     kart.z = sample.z;
     kart.heading = sample.heading;
+    kart.moveHeading = sample.heading;
     kart.speed = 0;
+    kart.drift = 0;
     kart.offRoadTime = 0;
     kart.lastIndex = sample.index;
     kart.lastS = sample.s;
@@ -830,11 +1079,16 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
 
   private collectCoins(kart: Kart, now: number): void {
     const magnet = now < kart.magnetUntil;
-    const radius = magnet ? KART.magnetRadius : KART.coinRadius;
+    const magnetAccessory = kart.accessories.has("magnet") ? 1.75 : 1;
+    const radius = Math.max(
+      magnet ? KART.magnetRadius : KART.coinRadius,
+      KART.coinRadius * magnetAccessory,
+    );
     const radiusSq = radius * radius;
-    for (let i = 0; i < COINS.length; i++) {
+    const coins = this.track.coins;
+    for (let i = 0; i < coins.length; i++) {
       if (!this.coinActive[i]) continue;
-      const coin = COINS[i];
+      const coin = coins[i];
       const dx = kart.x - coin.x;
       const dz = kart.z - coin.z;
       if (dx * dx + dz * dz <= radiusSq) {
@@ -848,9 +1102,10 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
   }
 
   private collectItemBoxes(kart: Kart, now: number): void {
-    for (let i = 0; i < ITEM_BOXES.length; i++) {
+    const boxes = this.track.itemBoxes;
+    for (let i = 0; i < boxes.length; i++) {
       if (now < this.boxReadyAt[i]) continue;
-      const box = ITEM_BOXES[i];
+      const box = boxes[i];
       const dx = kart.x - box.x;
       const dz = kart.z - box.z;
       if (dx * dx + dz * dz <= KART.itemBoxRadius * KART.itemBoxRadius) {
@@ -870,9 +1125,10 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
   }
 
   private checkBoostPads(kart: Kart, now: number): void {
-    for (let i = 0; i < BOOST_PADS.length; i++) {
+    const pads = this.track.boostPads;
+    for (let i = 0; i < pads.length; i++) {
       if (now - kart.lastPadUse[i] < 2500) continue;
-      const pad = BOOST_PADS[i];
+      const pad = pads[i];
       const dx = kart.x - pad.x;
       const dz = kart.z - pad.z;
       if (dx * dx + dz * dz <= KART.boostPadRadius * KART.boostPadRadius) {
@@ -885,7 +1141,7 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
   }
 
   private resolveCollisions(): void {
-    const list = Array.from(this.karts.values()).filter((k) => k.connected && !k.finished);
+    const list = Array.from(this.karts.values()).filter((k) => k.inRace && k.connected && !k.finished);
     const minDist = KART.collisionRadius * 2;
     for (let i = 0; i < list.length; i++) {
       for (let j = i + 1; j < list.length; j++) {
@@ -930,7 +1186,7 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
 
   private updateRanking(): void {
     const ranked = Array.from(this.karts.values())
-      .filter((k) => k.connected)
+      .filter((k) => k.inRace && k.connected)
       .sort((a, b) => {
         if (a.finished && b.finished) return a.finishTime - b.finishTime;
         if (a.finished) return -1;
@@ -963,10 +1219,13 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
       player.nickname = kart.nickname;
       player.character = kart.character;
       player.vehicle = kart.vehicle;
+      player.accessories = Array.from(kart.accessories).join(",");
       player.x = kart.x;
       player.z = kart.z;
       player.heading = kart.heading;
+      player.moveHeading = kart.moveHeading;
       player.speed = kart.speed;
+      player.drift = kart.drift;
       player.lap = kart.lap;
       player.place = kart.place;
       player.progress = kart.progress;
@@ -979,52 +1238,90 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
       player.itemsUsed = kart.itemsUsed;
       player.connected = kart.connected;
       player.ready = kart.ready;
+      player.inRace = kart.inRace;
+      player.inChampionship = kart.inChampionship;
+      player.challengeBlocked = kart.challengeBlocked;
+      player.challengeAttempts = kart.challengeAttempts;
+      player.championshipPoints = kart.championshipPoints;
+      player.championshipRaces = kart.championshipRaces;
       if (kart.finished) player.finishTime = kart.finishTime;
     }
+  }
+
+  private setTrack(trackId: string): void {
+    this.track = getTrackData(trackId);
+    this.state.trackId = this.track.info.id;
+    this.state.trackName = this.track.info.name;
+    this.state.trackIndex = this.trackIndex;
+    this.state.trackCount = this.config.trackIds.length;
   }
 
   /* ------------------------------------------------------------------ */
   /* Corrida                                                             */
   /* ------------------------------------------------------------------ */
 
-  private beginRace(): void {
+  private beginRace(participants: Kart[]): void {
     this.resetWorld();
     this.resetKarts();
+    const participantIds = new Set(participants.map((kart) => kart.sessionId));
+    for (const kart of this.karts.values()) {
+      kart.inRace = participantIds.has(kart.sessionId);
+      kart.ready = false;
+      const player = this.state.players.get(kart.sessionId);
+      if (player) {
+        player.inRace = kart.inRace;
+        player.inChampionship = kart.inChampionship;
+        player.ready = false;
+      }
+    }
     this.state.phase = "countdown";
     this.state.raceTime = 0;
     this.state.countdown = COUNTDOWN_SECONDS;
     this.lastCountdownValue = -1;
     this.countdownEndsAt = this.clock.currentTime + COUNTDOWN_SECONDS * 1000;
-    this.activeChallenge = null;
     this.activeEvent = null;
-    this.state.challengeJson = "";
-    this.state.challengeRemaining = 0;
+    this.clearAllChallenges();
     this.state.activeEvent = "";
     this.state.eventRemaining = 0;
     this.broadcast("race:countdown", { seconds: COUNTDOWN_SECONDS });
     this.broadcast("world:sync", this.worldSyncPayload());
-    console.log(`[sala ${this.config.code}] contagem regressiva iniciada`);
+    console.log(
+      `[sala ${this.config.code}] contagem regressiva (${this.track.info.name}, ${participants.length} pilotos)`,
+    );
   }
 
   private startRaceNow(): void {
     this.state.phase = "racing";
     this.state.countdown = 0;
     this.state.raceTime = 0;
-    this.nextChallengeAt = this.clock.currentTime + 12000;
-    this.nextEventAt = this.clock.currentTime + 22000;
+    const now = this.clock.currentTime;
+    this.nextChallengeAt = now + 12000;
+    this.nextEventAt = now + 22000;
+    for (const kart of this.karts.values()) {
+      if (!kart.inRace) continue;
+      if (kart.accessories.has("startTurbo")) {
+        kart.boostUntil = Math.max(kart.boostUntil, now + 1500);
+      }
+      if (kart.accessories.has("startShield")) {
+        kart.shieldUntil = Math.max(kart.shieldUntil, now + 4000);
+      }
+    }
+    this.updateChallengeCounts();
     this.broadcast("race:start", { startedAt: Date.now() });
-    console.log(`[sala ${this.config.code}] corrida iniciada`);
+    console.log(`[sala ${this.config.code}] corrida iniciada em ${this.track.info.name}`);
   }
 
   private resetKarts(): void {
-    const slots = gridStartPositions(this.karts.size);
+    const slots = this.track.gridSlots(this.karts.size);
     let index = 0;
     for (const kart of this.karts.values()) {
       const slot = slots[index++] ?? slots[0];
       kart.x = slot.x;
       kart.z = slot.z;
       kart.heading = slot.heading;
+      kart.moveHeading = slot.heading;
       kart.speed = 0;
+      kart.drift = 0;
       kart.lap = 0;
       kart.lastS = 0;
       kart.lastIndex = 0;
@@ -1045,16 +1342,24 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
       kart.magnetUntil = 0;
       kart.starUntil = 0;
       kart.ready = false;
+      kart.inRace = false;
       kart.offRoadTime = 0;
       kart.achievements = [];
-      kart.lastPadUse = BOOST_PADS.map(() => 0);
+      kart.lastPadUse = this.track.boostPads.map(() => 0);
+      kart.challenge = null;
+      kart.challengeBlocked = false;
+      kart.challengeAttempts = 0;
+      kart.challengeNextAt = 0;
+      kart.lastChallengeId = "";
       kart.input = { forward: false, brake: false, steer: 0, sequence: kart.input.sequence };
       const player = this.state.players.get(kart.sessionId);
       if (player) {
         player.x = kart.x;
         player.z = kart.z;
         player.heading = kart.heading;
+        player.moveHeading = kart.moveHeading;
         player.speed = 0;
+        player.drift = 0;
         player.lap = 0;
         player.place = 0;
         player.progress = 0;
@@ -1068,24 +1373,30 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
         player.magnet = 0;
         player.star = 0;
         player.ready = false;
+        player.inRace = false;
         player.challengesCorrect = 0;
         player.itemsUsed = 0;
+        player.challengeJson = "";
+        player.challengeBlocked = false;
+        player.challengeAttempts = 0;
       }
     }
+    this.updateChallengeCounts();
   }
 
   private finishRace(reason: string): void {
     if (this.state.phase === "finished") return;
     this.state.phase = "finished";
     this.state.challengeJson = "";
-    this.state.challengeRemaining = 0;
+    this.state.challengeBlockedCount = 0;
+    this.state.challengeActiveCount = 0;
     this.state.activeEvent = "";
     this.state.eventRemaining = 0;
-    this.activeChallenge = null;
     this.activeEvent = null;
+    this.clearAllChallenges();
 
     const ranked = Array.from(this.karts.values())
-      .filter((k) => k.connected || k.finished)
+      .filter((k) => k.inRace)
       .sort((a, b) => {
         if (a.finished && b.finished) return a.finishTime - b.finishTime;
         if (a.finished) return -1;
@@ -1129,14 +1440,77 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
         finishTime: kart.finished ? kart.finishTime : 0,
         completed: kart.finished,
         achievements: kart.achievements,
+        championshipPoints: 0,
       };
     });
+
+    const isChampionship = this.config.mode === "championship";
+    if (isChampionship) {
+      for (const result of results) {
+        const kart = this.karts.get(result.playerId);
+        if (!kart) continue;
+        kart.championshipPoints += result.score;
+        kart.championshipRaces++;
+        result.championshipPoints = kart.championshipPoints;
+        const player = this.state.players.get(kart.sessionId);
+        if (player) {
+          player.championshipPoints = kart.championshipPoints;
+          player.championshipRaces = kart.championshipRaces;
+        }
+      }
+    }
+
+    let championship: ChampionshipPayload = {
+      enabled: false,
+      standings: [],
+      round: 1,
+      totalRounds: 1,
+      isFinal: false,
+      nextTrackId: null,
+      nextTrackName: null,
+      tracks: [this.track.info.name],
+    };
+
+    if (isChampionship) {
+      const isFinal = this.trackIndex >= this.config.trackIds.length;
+      this.championshipComplete = isFinal;
+      this.state.championshipComplete = isFinal;
+      const standings: ChampionshipStanding[] = Array.from(this.karts.values())
+        .filter((kart) => kart.championshipRaces > 0)
+        .sort((a, b) => b.championshipPoints - a.championshipPoints)
+        .map((kart, index) => ({
+          playerId: kart.sessionId,
+          nickname: kart.nickname,
+          character: kart.character,
+          points: kart.championshipPoints,
+          races: kart.championshipRaces,
+          position: index + 1,
+        }));
+      const nextTrackId = isFinal ? null : this.config.trackIds[this.trackIndex];
+      const nextTrackName = nextTrackId ? getTrackInfo(nextTrackId).name : null;
+      championship = {
+        enabled: true,
+        standings,
+        round: this.trackIndex,
+        totalRounds: this.config.trackIds.length,
+        isFinal,
+        nextTrackId,
+        nextTrackName,
+        tracks: this.config.trackIds.map((id) => getTrackInfo(id).name),
+      };
+    }
 
     this.broadcast("race:end", {
       results,
       reason,
       roomCode: this.config.code,
       roomName: this.config.name,
+      trackId: this.track.info.id,
+      trackName: this.track.info.name,
+      mode: this.config.mode,
+      trackIndex: this.trackIndex,
+      trackCount: this.config.trackIds.length,
+      championship,
       finishedAt: Date.now(),
     });
 
@@ -1144,14 +1518,18 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
       id: `${this.config.code}-${Date.now()}`,
       roomCode: this.config.code,
       roomName: this.config.name,
-      trackId: this.config.trackId,
+      trackId: this.track.info.id,
       laps: this.state.laps,
       startedAt: Date.now() - this.state.raceTime * 1000,
       finishedAt: Date.now(),
       results,
     });
 
-    console.log(`[sala ${this.config.code}] corrida encerrada (${reason})`);
+    console.log(
+      `[sala ${this.config.code}] corrida encerrada (${reason}) em ${this.track.info.name}${
+        isChampionship ? ` — rodada ${this.trackIndex}/${this.config.trackIds.length}` : ""
+      }`,
+    );
   }
 
   /* ------------------------------------------------------------------ */
@@ -1190,99 +1568,159 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
 
     if (meta.id === "portal_surpresa") {
       for (const kart of this.karts.values()) {
-        if (!kart.connected || kart.finished) continue;
-        const forwardS = (kart.lastS + 18) % TRACK_LENGTH;
-        const sample = trackPointAtDistance(forwardS);
+        if (!kart.inRace || !kart.connected || kart.finished) continue;
+        const forwardS = (kart.lastS + 18) % this.track.length;
+        const sample = this.track.pointAtDistance(forwardS);
         kart.x = sample.x;
         kart.z = sample.z;
         kart.heading = sample.heading;
+        kart.moveHeading = sample.heading;
         kart.lastIndex = sample.index;
         kart.lastS = sample.s;
-        kart.progress = kart.lap * TRACK_LENGTH + sample.s;
+        kart.progress = kart.lap * this.track.length + sample.s;
         kart.speed = Math.min(KART.maxSpeed, kart.speed + 8);
       }
       this.broadcast("event:portal", {});
     }
 
     if (meta.id === "desafio_relampago") {
-      this.startChallenge(true);
+      this.startChallengeRound(true);
     }
   }
 
-  private updateChallenge(now: number): void {
-    if (!this.state.challengesEnabled) return;
-    if (this.activeChallenge) {
-      if (now >= this.activeChallenge.endsAt) {
-        this.finishChallenge();
-      } else {
-        this.state.challengeRemaining = Math.max(0, (this.activeChallenge.endsAt - now) / 1000);
+  private updateChallenges(now: number): void {
+    if (this.state.phase !== "racing") return;
+
+    for (const kart of this.karts.values()) {
+      if (!kart.inRace || !kart.connected || kart.finished) continue;
+      if (kart.challengeBlocked && !kart.challenge && now >= kart.challengeNextAt) {
+        this.issueChallenge(kart);
       }
-      return;
     }
-    if (now >= this.nextChallengeAt) this.startChallenge();
+
+    if (this.state.challengesEnabled && now >= this.nextChallengeAt) {
+      this.startChallengeRound();
+    }
+    this.updateChallengeCounts();
   }
 
-  private startChallenge(forced = false): void {
-    if (this.activeChallenge || this.state.phase !== "racing") return;
+  private startChallengeRound(forced = false): void {
+    if (this.state.phase !== "racing") return;
     if (!this.state.challengesEnabled && !forced) return;
+    const now = this.clock.currentTime;
+    this.nextChallengeAt = now + CHALLENGE_INTERVAL_MS;
+
+    const eligible = Array.from(this.karts.values()).filter(
+      (kart) =>
+        kart.inRace &&
+        kart.connected &&
+        !kart.finished &&
+        !kart.challengeBlocked &&
+        !kart.challenge,
+    );
+    if (eligible.length === 0) return;
+
     const question = pickRandomQuestion(this.state.difficulty);
     if (!question) return;
-    const now = this.clock.currentTime;
-    this.activeChallenge = {
-      id: question.id,
-      correctAnswer: question.correctAnswer,
-      endsAt: now + CHALLENGE_DURATION_MS,
-      answered: new Set(),
-      alternatives: question.alternatives,
-      question: question.question,
-      category: question.category,
-    };
-    this.nextChallengeAt = now + CHALLENGE_INTERVAL_MS;
-    this.state.challengeJson = JSON.stringify({
-      id: question.id,
-      category: question.category,
-      question: question.question,
-      alternatives: question.alternatives,
-      durationMs: CHALLENGE_DURATION_MS,
-    });
-    this.state.challengeRemaining = CHALLENGE_DURATION_MS / 1000;
-    this.broadcast("challenge:started", {
-      id: question.id,
-      category: question.category,
-      question: question.question,
-      alternatives: question.alternatives,
-      durationMs: CHALLENGE_DURATION_MS,
-    });
+    for (const kart of eligible) {
+      kart.challengeAttempts = 1;
+      this.issueChallenge(kart, question, 1);
+    }
   }
 
-  private finishChallenge(): void {
-    if (!this.activeChallenge) return;
-    const { id, correctAnswer } = this.activeChallenge;
-    this.activeChallenge = null;
+  private issueChallenge(kart: Kart, baseQuestion?: ReturnType<typeof pickRandomQuestion>, attemptOverride?: number): void {
+    if (!kart.inRace || kart.finished || kart.challenge) return;
+    const question = baseQuestion ?? pickRandomQuestion(this.state.difficulty, kart.lastChallengeId);
+    if (!question) return;
+
+    const attempt = Math.max(1, attemptOverride ?? kart.challengeAttempts ?? 1);
+    kart.challengeAttempts = attempt;
+    kart.challenge = {
+      id: question.id,
+      correctAnswer: question.correctAnswer,
+      alternatives: question.alternatives,
+      question: question.question,
+      category: question.category,
+      attempt,
+    };
+    kart.lastChallengeId = question.id;
+    kart.challengeBlocked = true;
+    kart.challengeNextAt = 0;
+    kart.speed = 0;
+    kart.drift = 0;
+
+    const payload = {
+      id: question.id,
+      category: question.category,
+      question: question.question,
+      alternatives: question.alternatives,
+      durationMs: 0,
+      attempt,
+    };
+    const player = this.state.players.get(kart.sessionId);
+    if (player) {
+      player.challengeJson = JSON.stringify(payload);
+      player.challengeBlocked = true;
+      player.challengeAttempts = attempt;
+    }
+    this.state.challengeJson = JSON.stringify(payload);
+    const client = this.clients.find((c) => c.sessionId === kart.sessionId);
+    client?.send("challenge:started", payload);
+    this.updateChallengeCounts();
+  }
+
+  private updateChallengeCounts(): void {
+    let blocked = 0;
+    let active = 0;
+    for (const kart of this.karts.values()) {
+      if (!kart.inRace || !kart.connected || kart.finished) continue;
+      active++;
+      if (kart.challengeBlocked) blocked++;
+    }
+    this.state.challengeBlockedCount = blocked;
+    this.state.challengeActiveCount = active;
+    if (blocked === 0) this.state.challengeJson = "";
+  }
+
+  private clearAllChallenges(): void {
+    for (const kart of this.karts.values()) {
+      kart.challenge = null;
+      kart.challengeBlocked = false;
+      kart.challengeAttempts = 0;
+      kart.challengeNextAt = 0;
+      const player = this.state.players.get(kart.sessionId);
+      if (player) {
+        player.challengeJson = "";
+        player.challengeBlocked = false;
+        player.challengeAttempts = 0;
+      }
+    }
     this.state.challengeJson = "";
-    this.state.challengeRemaining = 0;
-    this.broadcast("challenge:ended", { id, correctIndex: correctAnswer });
+    this.state.challengeBlockedCount = 0;
+    this.state.challengeActiveCount = 0;
   }
 
   private resetWorld(): void {
-    this.coinActive = new Uint8Array(COINS.length);
-    this.coinRespawnAt = new Float64Array(COINS.length);
+    this.coinActive = new Uint8Array(this.track.coins.length);
+    this.coinRespawnAt = new Float64Array(this.track.coins.length);
     this.coinActive.fill(1);
-    this.boxReadyAt = new Float64Array(ITEM_BOXES.length);
+    this.boxReadyAt = new Float64Array(this.track.itemBoxes.length);
   }
 
   private updateWorldRespawns(now: number): void {
-    for (let i = 0; i < COINS.length; i++) {
+    const coins = this.track.coins;
+    for (let i = 0; i < coins.length; i++) {
       if (!this.coinActive[i] && now >= this.coinRespawnAt[i]) {
         this.coinActive[i] = 1;
         this.coinRespawnAt[i] = 0;
-        this.broadcast("coin:respawned", { id: COINS[i].id });
+        this.broadcast("coin:respawned", { id: coins[i].id });
       }
     }
-    for (let i = 0; i < ITEM_BOXES.length; i++) {
+    const boxes = this.track.itemBoxes;
+    for (let i = 0; i < boxes.length; i++) {
       if (this.boxReadyAt[i] > 0 && now >= this.boxReadyAt[i]) {
         this.boxReadyAt[i] = 0;
-        this.broadcast("itemBox:ready", { id: ITEM_BOXES[i].id });
+        this.broadcast("itemBox:ready", { id: boxes[i].id });
       }
     }
   }
@@ -1290,18 +1728,20 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
   private respawnAllCoins(): void {
     this.coinActive.fill(1);
     this.coinRespawnAt.fill(0);
-    this.broadcast("world:coins", { coins: COINS.map((c) => c.id) });
+    this.broadcast("world:coins", { coins: this.track.coins.map((c) => c.id) });
   }
 
   private worldSyncPayload(): Record<string, unknown> {
     const now = this.clock.currentTime;
     return {
-      coins: COINS.map((c, i) => (this.coinActive[i] ? c.id : -1)).filter((id) => id >= 0),
-      boxes: ITEM_BOXES.map((b, i) => (now >= this.boxReadyAt[i] ? b.id : -1)).filter((id) => id >= 0),
+      trackId: this.track.info.id,
+      trackName: this.track.info.name,
+      coins: this.track.coins.map((c, i) => (this.coinActive[i] ? c.id : -1)).filter((id) => id >= 0),
+      boxes: this.track.itemBoxes.map((b, i) => (now >= this.boxReadyAt[i] ? b.id : -1)).filter((id) => id >= 0),
       config: this.config,
-      coinsCatalog: COINS,
-      boxesCatalog: ITEM_BOXES,
-      boostPadsCatalog: BOOST_PADS,
+      coinsCatalog: this.track.coins,
+      boxesCatalog: this.track.itemBoxes,
+      boostPadsCatalog: this.track.boostPads,
     };
   }
 
@@ -1309,10 +1749,12 @@ export class RaceRoom extends Room<RoomState> implements ManagedRoom {
     const kart = this.karts.get(sessionId);
     this.karts.delete(sessionId);
     this.state.players.delete(sessionId);
+    this.championshipRoster.delete(sessionId);
     if (kart) {
       this.broadcast("room:player_left", { nickname: kart.nickname, id: sessionId, temporary: false });
     }
     this.updateRanking();
+    this.updateChallengeCounts();
     if (this.karts.size === 0) {
       // Deixa a sala disponível para uma nova partida por alguns instantes.
       this.state.phase = "waiting";

@@ -103,25 +103,36 @@
                     <input id="new-code" maxlength="8" placeholder="AUTO" />
                   </label>
                   <label>
-                    <span>Voltas</span>
-                    <select id="new-laps">
-                      <option value="1">1 volta</option>
-                      <option value="2">2 voltas</option>
-                      <option value="3" selected>3 voltas</option>
-                      <option value="4">4 voltas</option>
-                      <option value="5">5 voltas</option>
+                    <span>Modo</span>
+                    <select id="new-mode">
+                      <option value="single" selected>Corrida única</option>
+                      <option value="championship">Campeonato (várias pistas)</option>
                     </select>
                   </label>
                 </div>
                 <div class="form-row">
                   <label>
+                    <span>Voltas (1 a 15)</span>
+                    <input id="new-laps" type="number" min="1" max="15" value="3" />
+                  </label>
+                  <label>
                     <span>Máximo de pilotos</span>
                     <input id="new-players" type="number" min="1" max="30" value="30" />
                   </label>
+                </div>
+                <div class="form-row">
                   <label>
-                    <span>Tempo máximo (min)</span>
-                    <input id="new-max-time" type="number" min="1" max="15" value="4" />
+                    <span>Tempo máximo por corrida (min)</span>
+                    <input id="new-max-time" type="number" min="1" max="60" value="4" />
                   </label>
+                  <label id="single-track-row">
+                    <span>Pista</span>
+                    <select id="new-track"></select>
+                  </label>
+                </div>
+                <div id="championship-tracks" class="track-picker hidden">
+                  <span>Pistas do campeonato (ordem de cima para baixo)</span>
+                  <div id="new-tracks" class="track-checklist"></div>
                 </div>
                 <div class="form-row">
                   <label>
@@ -140,7 +151,7 @@
                 <button type="submit" class="btn-primary" id="create-room-btn">+ CRIAR PARTIDA</button>
               </form>
               <div class="create-help">
-                <p><b>Como funciona:</b> crie a sala, informe o código aos alunos e clique em <b>Iniciar</b> quando todos estiverem prontos.</p>
+                <p><b>Como funciona:</b> crie a sala, informe o código aos alunos e clique em <b>Iniciar</b> quando os pilotos estiverem prontos. Quem não clicar em <b>PRONTO</b> fica no hall até a próxima corrida.</p>
               </div>
             </section>
 
