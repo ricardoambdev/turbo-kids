@@ -121,6 +121,16 @@ const KEYS = {
   muted: "tk-muted",
 };
 
+function steerWorld(): number {
+  // A câmera olha para +Z, então +X do mundo aparece à esquerda na tela.
+  // Seta direita = heading negativo; seta esquerda = heading positivo.
+  return (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
+}
+
+function steerScreen(): number {
+  return (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+}
+
 const FUN_NAMES = ["TurboLeo", "Foguete", "Relâmpago", "PilotoAzul", "Trovão", "Cometa", "Velozinho", "Estrela", "KartKid", "BalaDeCanhão"];
 
 function loadStored<T>(key: string, fallback: T): T {
@@ -867,7 +877,7 @@ function loop(now: number): void {
     visual.heading = ph;
     visual.model.group.position.set(px, 0, pz);
     visual.model.group.rotation.y = ph;
-    const steer = id === myId && local.active ? (keys.right ? 1 : 0) - (keys.left ? 1 : 0) : 0;
+    const steer = id === myId && local.active ? steerWorld() : 0;
     visual.model.update(dt, p.speed, steer, p.boost > 0 || p.speed > KART.maxSpeed * 0.98);
   }
 
@@ -968,7 +978,7 @@ function updateLocalKart(self: NetPlayer | undefined, players: Array<[string, Ne
   }
 
   if (racing && !self.finished) {
-    const steer = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    const steer = steerWorld();
     let maxSpeed = KART.maxSpeed * (self.boost > 0 ? KART.boostMultiplier : 1);
     const pos = trackProgress(local.x, local.z);
     const offRoad = Math.abs(pos.lateral) > 9 + 1;
@@ -1025,7 +1035,7 @@ function updateLocalKart(self: NetPlayer | undefined, players: Array<[string, Ne
       sequence,
       forward: keys.forward,
       brake: keys.brake,
-      steer: (keys.right ? 1 : 0) - (keys.left ? 1 : 0),
+      steer: steerWorld(),
     });
   }
   void players;
@@ -1086,7 +1096,7 @@ function updateCamera(dt: number, state: NetState, self: NetPlayer | undefined):
 
   if (state.phase === "racing" && self) {
     // Pequena inclinação lateral nas curvas para dar sensação de velocidade.
-    const steer = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    const steer = steerScreen();
     camera.rotation.z += (-steer * 0.012 - camera.rotation.z) * Math.min(1, dt * 5);
   }
 }
