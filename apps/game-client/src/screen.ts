@@ -366,7 +366,6 @@ function updateHud(state: NetState): void {
       lastWaitingRender = now;
       const container = $("screen-waiting-players");
       container.innerHTML = ranked
-        .slice(0, 16)
         .map(([, p]) => `<span class="waiting-player">${characterById(p.character).emoji} ${escapeHtml(p.nickname)}</span>`)
         .join("");
     }
@@ -399,7 +398,6 @@ function updateHud(state: NetState): void {
 function renderRanking(ranked: Array<[string, NetPlayer]>): void {
   const container = $("screen-ranking-list");
   container.innerHTML = ranked
-    .slice(0, 10)
     .map(
       ([, p]) => `<div class="ranking-row${p.place === 1 ? " top1" : ""}">
         <span class="ranking-place">${p.place || "-"}</span>
@@ -471,7 +469,6 @@ function showResults(payload: RaceEndPayload): void {
 
   const list = $("screen-results-list");
   list.innerHTML = sorted
-    .slice(0, 10)
     .map(
       (result) => `<div class="screen-results-row">
         <b>${result.position}</b>
@@ -675,3 +672,4 @@ function updateCamera(dt: number, state: NetState, players: Array<[string, NetPl
 }
 
 setupUi();
+
