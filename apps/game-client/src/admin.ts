@@ -403,7 +403,7 @@ function renderHistory(): void {
           <span class="history-date">${formatDate(match.finishedAt)}</span>
           <span class="history-room">${match.roomCode} — ${escapeHtml(match.roomName)}</span>
           <span class="history-winner">🏆 ${winner ? escapeHtml(winner.nickname) : "—"}</span>
-          <span class="history-count">${match.laps} voltas • ${match.results.length} pilotos</span>
+          <span class="history-count">${match.laps} voltas • ${match.results.length} ${match.results.length === 1 ? "piloto" : "pilotos"}</span>
         </div>
         <details>
           <summary>Ver classificação completa</summary>
@@ -630,3 +630,4 @@ async function boot(): Promise<void> {
 }
 
 void boot();
+

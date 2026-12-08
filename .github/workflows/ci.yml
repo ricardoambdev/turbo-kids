@@ -27,3 +27,17 @@ jobs:
 
       - name: Testes de unidade
         run: npm test
+
+      - name: Testes de integração e corrida
+        run: |
+          npm start > /tmp/turbo-kids.log 2>&1 &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID" EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:2567/api/health > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -sf http://localhost:2567/api/health
+          node scripts/integration-test.mjs
+          node scripts/reconnect-test.mjs
+          node scripts/autopilot-test.mjs
